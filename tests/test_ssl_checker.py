@@ -160,9 +160,7 @@ class SubjectAltNameInjectionTestCase(unittest.TestCase):
             "attacker.example",
             [uri_name(b"https://attacker.example/x,DNS:" + self.victim)],
         )
-        self.assertIn(
-            "DNS:victim.example", cert.get_ext("subjectAltName").get_value()
-        )
+        self.assertIn("DNS:victim.example", cert.get_ext("subjectAltName").get_value())
         self.assertRejected(cert, "victim.example")
 
     def test_email_injection(self):
@@ -196,7 +194,9 @@ class SubjectAltNameInjectionTestCase(unittest.TestCase):
             email_name(b"a@attacker.example,IP Address:127.0.0.1"),
         ):
             with self.subTest(payload=payload):
-                self.assertRejected(make_cert("attacker.example", [payload]), "127.0.0.1")
+                self.assertRejected(
+                    make_cert("attacker.example", [payload]), "127.0.0.1"
+                )
 
 
 class CheckerHostMatchingTestCase(unittest.TestCase):

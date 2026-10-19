@@ -1,3 +1,11 @@
+Unreleased
+----------
+
+- Fix a double free and use-after-free in SSL.Connection.get_session().
+  Returned sessions now hold their own OpenSSL reference, so the session
+  and connection can safely be released in either order. Reported by
+  Anthropic OSS Scanner as ANT-2026-5DSZ8KZ7.
+
 0.51.0 - 2026-09-09
 -------------------
 
@@ -1073,5 +1081,4 @@ with his improvements cherry picked to the new development branch)
 5. Standardise on MPINT for passing big integers between Python and OpenSSL.
 6. Removed MD5, SHA1, RIPEMD160. Just use EVP.MessageDigest.
 7. Removed HMAC. Just use EVP.HMAC.
-
 

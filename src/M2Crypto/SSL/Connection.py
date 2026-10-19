@@ -681,7 +681,12 @@ class Connection:
         return ret
 
     def get_session(self) -> Optional[Session]:
-        sess = m2.ssl_get_session(self.ssl)
+        """Return a session holding its own reference, or None if unavailable.
+
+        The session remains valid after this connection is released.
+        """
+        # Session.__del__ frees this reference; SSL keeps its own reference.
+        sess = m2.ssl_get1_session(self.ssl)
         if sess is None:
             return None
         return Session(sess, _pyfree=1)  # type: ignore[arg-type]

@@ -456,7 +456,60 @@ class HttpslibSSLSNIClientTestCase(BaseSSLClientTestCase):
 class MiscSSLClientTestCase(BaseSSLClientTestCase):
     def test_no_connection(self):
         ctx = SSL.Context()
-        SSL.Connection(ctx)
+        conn = SSL.Connection(ctx)
+        try:
+            self.assertIsNone(conn.get_session())
+        finally:
+            conn.close()
+
+    def test_get_session_outlives_connection(self):
+        """A returned session survives destruction of its connection."""
+        pid = self.start_server(self.args)
+        try:
+            ctx = SSL.Context()
+            conn = SSL.Connection(ctx)
+            try:
+                conn.connect(self.srv_addr)
+                # Read the response so TLS 1.3 session tickets are processed.
+                self.assertIn(self.test_output, self.http_get(conn))
+                session = conn.get_session()
+                self.assertIsNotNone(session)
+                encoded = session.as_der()
+            finally:
+                conn.close()
+            del conn
+            gc.collect()
+            self.assertEqual(session.as_der(), encoded)
+
+            conn = SSL.Connection(ctx)
+            try:
+                conn.set_session(session)
+                conn.connect(self.srv_addr)
+                self.assertIn(self.test_output, self.http_get(conn))
+            finally:
+                conn.close()
+        finally:
+            self.stop_server(pid)
+
+    def test_connection_outlives_session(self):
+        """Dropping session wrappers must not release the live SSL's session."""
+        pid = self.start_server(self.args)
+        try:
+            conn = SSL.Connection(SSL.Context())
+            try:
+                conn.connect(self.srv_addr)
+                session = conn.get_session()
+                self.assertIsNotNone(session)
+                encoded = session.as_der()
+                del session
+                gc.collect()
+                self.assertEqual(conn.get_session().as_der(), encoded)
+                gc.collect()
+                self.assertIn(self.test_output, self.http_get(conn))
+            finally:
+                conn.close()
+        finally:
+            self.stop_server(pid)
 
     def test_server_simple(self):
         pid = self.start_server(self.args)

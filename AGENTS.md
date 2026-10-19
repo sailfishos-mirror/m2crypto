@@ -82,3 +82,20 @@ When running individual tests with `PYTHONPATH` pointing at
 made by `setup.py build`. After editing `src/M2Crypto/*.py`, run
 `python3 setup.py build` again (not just `build_ext`), or the tests
 silently exercise the old Python code.
+
+Locally cached scanner container images can contain an older source revision
+than the checkout. Rebuild the extension from the intended source before using
+them for verification; the image name alone does not establish provenance.
+
+On this host, rootless Podman with `--memory` can fail before startup because
+`memory.swap.max` is unavailable. Adding `--memory-swap=-1` avoids setting the
+unsupported swap limit while retaining the memory limit.
+If `memory.max` is also unavailable, memory cgroup limits cannot be used in
+that session. Use bounded reproductions with CPU, file-size and wall-clock
+limits instead; do not interpret container startup failures as test results.
+
+Scanner reproducer verdicts can depend on exact OpenSSL CLI formatting,
+allocator reuse, or hard-coded resource-growth thresholds. Inspect the evidence
+even when a script prints `OK`; that word alone does not establish absence of
+the reported defect. Python 3.13's stricter default certificate validation can
+also reject old test certificates before a reproduction reaches M2Crypto.

@@ -325,6 +325,30 @@ class RSATestCase(unittest.TestCase):
         with self.assertRaises(RSA.RSAError):
             rsa.sign_rsassa_pss(digest, "sha256", 300)
 
+    def test_rsassa_pss_bad_digest_length(self):
+        """
+        Testing that rsassa_pss refuses a digest of the wrong length
+        """
+        digest = hashlib.sha256(b"This is the message string").digest()
+        rsa = RSA.load_key(self.privkey)
+        rsa2 = RSA.load_pub_key(self.pubkey)
+        signature = rsa.sign_rsassa_pss(digest, "sha256", 20)
+        self.assertEqual(rsa2.verify_rsassa_pss(digest, signature, "sha256", 20), 1)
+        for bad_digest in (digest + b"x", digest[:-1], b""):
+            self.assertEqual(
+                rsa2.verify_rsassa_pss(bad_digest, signature, "sha256", 20),
+                0,
+            )
+            with self.assertRaises(RSA.RSAError):
+                rsa.sign_rsassa_pss(bad_digest, "sha256", 20)
+
+        encoded = rsa2.public_decrypt(signature, RSA.no_padding)
+        for bad_encoded in (encoded + b"x", encoded[:-1], b""):
+            self.assertEqual(
+                m2.rsa_verify_pkcs1_pss(rsa2.rsa, digest, bad_encoded, m2.sha256(), 20),
+                0,
+            )
+
     def test_sign_bad_method(self):
         """
         Testing calling sign with an unsupported message digest algorithm

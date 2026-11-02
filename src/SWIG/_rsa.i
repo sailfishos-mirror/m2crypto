@@ -360,6 +360,14 @@ PyObject *rsa_padding_add_pkcs1_pss(RSA *rsa, PyObject *digest, EVP_MD *hash, in
     if (m2_PyObject_GetBufferInt(digest, &dbuf, PyBUF_SIMPLE) == -1)
         return NULL;
 
+    /* RSA_padding_add_PKCS1_PSS() takes no digest length, it always
+     * reads EVP_MD_size(hash) bytes. */
+    if (dbuf.len != EVP_MD_size(hash)) {
+        PyErr_SetString(_rsa_err, "invalid digest length");
+        m2_PyBuffer_Release(digest, &dbuf);
+        return NULL;
+    }
+
     tlen = RSA_size(rsa);
 
     if (!(tbuf = OPENSSL_malloc(tlen))) {
@@ -401,6 +409,16 @@ int rsa_verify_pkcs1_pss(RSA *rsa, PyObject *digest, PyObject *signature, EVP_MD
 
     if (m2_PyObject_GetBufferInt(signature, &sbuf, PyBUF_SIMPLE) == -1) {
         m2_PyBuffer_Release(digest, &dbuf);
+        return 0;
+    }
+
+    /* RSA_verify_PKCS1_PSS() takes no lengths, it always reads
+     * EVP_MD_size(hash) bytes of the digest and RSA_size(rsa) bytes of
+     * the decrypted signature. Anything else cannot be a valid
+     * signature over the digest. */
+    if (dbuf.len != EVP_MD_size(hash) || sbuf.len != RSA_size(rsa)) {
+        m2_PyBuffer_Release(digest, &dbuf);
+        m2_PyBuffer_Release(signature, &sbuf);
         return 0;
     }
 

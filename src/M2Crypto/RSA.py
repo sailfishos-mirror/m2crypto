@@ -237,7 +237,8 @@ class RSA(object):
         """
         Verifies the signature RSASSA-PSS
 
-        :param data: Data that has been signed
+        :param data: The digest of the data that has been signed,
+                     created by using the algo hash algorithm
 
         :param signature: The signature signed with RSASSA-PSS
 

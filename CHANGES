@@ -42,6 +42,10 @@ Unreleased
   buffer, and so disclosing heap contents, when the PSS parameters do
   not fit the key. It now raises RSAError. Reported by Anthropic OSS
   Scanner as ANT-2026-VH6FC98D.
+- Fix out-of-bounds reads in RSA RSASSA-PSS signing and verification.
+  The digest must now be exactly as long as the hash output:
+  sign_rsassa_pss() raises RSAError otherwise and verify_rsassa_pss()
+  returns 0. Reported by Anthropic OSS Scanner as ANT-2026-ZCNIUNB6.
 
 0.51.0 - 2026-09-09
 -------------------

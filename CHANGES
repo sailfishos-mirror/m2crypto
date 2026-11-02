@@ -15,6 +15,10 @@ Unreleased
 - Fix a use-after-free in EC.pub(). The returned EC_pub now holds its
   own reference to the key, so it stays valid after the key pair is
   gone. Reported by Anthropic OSS Scanner as ANT-2026-2FV26P2R.
+- Fix a use-after-free in SMIME.PKCS7.get0_signers(). The returned
+  signer certificates are now reference counted and outlive the PKCS7
+  and the supplied certificate stack. Reported by Anthropic OSS Scanner
+  as ANT-2026-LU7QL7SI.
 
 0.51.0 - 2026-09-09
 -------------------

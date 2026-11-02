@@ -294,9 +294,21 @@ int smime_crlf_copy(BIO *in, BIO *out) {
     return SMIME_crlf_copy(in, out, PKCS7_TEXT);
 }
 
-/* return STACK_OF(X509)* */
+/* return STACK_OF(X509)*
+ *
+ * PKCS7_get0_signers() only borrows the certificates from p7 (or certs),
+ * so take a reference to each of them: the caller owns the returned stack
+ * and its items, and they stay valid after p7 and certs are freed.
+ */
 STACK_OF(X509) *pkcs7_get0_signers(PKCS7 *p7, STACK_OF(X509) *certs, int flags) {
-    return PKCS7_get0_signers(p7, certs, flags);
+    STACK_OF(X509) *signers, *ret;
+
+    if ((signers = PKCS7_get0_signers(p7, certs, flags)) == NULL) {
+        return NULL;
+    }
+    ret = X509_chain_up_ref(signers);
+    sk_X509_free(signers);
+    return ret;
 }
 
 STACK_OF(X509) *pkcs7_get_certs_sk(PKCS7 *p7) {

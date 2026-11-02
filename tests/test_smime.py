@@ -226,6 +226,22 @@ class SMIMETestCase(unittest.TestCase):
         self.assertEqual(len(t), 1)
         self.assertEqual(t[0].as_pem(), x509.as_pem(), t[0].as_text())
 
+    def test_get0_signers_outlive_pkcs7(self):
+        x509 = X509.load_cert("tests/signer.pem")
+        p7, _ = SMIME.smime_load_pkcs7_bio(self.signed)
+
+        # The signer comes either from the certs argument ...
+        sk = X509.X509_Stack()
+        sk.push(X509.load_cert("tests/signer.pem"))
+        signer = p7.get0_signers(sk, SMIME.PKCS7_NOINTERN)[0]
+        del sk
+        self.assertEqual(signer.as_pem(), x509.as_pem())
+
+        # ... or from the certificates embedded in the PKCS7.
+        signer = p7.get0_signers(X509.X509_Stack())[0]
+        del p7
+        self.assertEqual(signer.as_pem(), x509.as_pem())
+
     def test_verify_with_static_callback(self):
         s = SMIME.SMIME()
 

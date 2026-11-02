@@ -66,7 +66,16 @@ class PKCS7(object):
         return m2.pkcs7_write_bio_der(self.pkcs7, bio._ptr())
 
     def get0_signers(self, certs: X509.X509_Stack, flags: int = 0) -> X509.X509_Stack:
-        return X509.X509_Stack(m2.pkcs7_get0_signers(self.pkcs7, certs.stack, flags), 1)
+        """
+        Get the certificates of the signers.
+
+        :return: Reference counted (i.e. safe to use even after the PKCS7
+                 object or certs go away) stack of signer certificates
+                 as X509_Stack.
+        """
+        return X509.X509_Stack(
+            m2.pkcs7_get0_signers(self.pkcs7, certs.stack, flags), 1, 1
+        )
 
 
 def load_pkcs7(p7file: Union[str, bytes]) -> PKCS7:

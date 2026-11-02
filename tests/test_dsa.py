@@ -6,7 +6,7 @@ Copyright (c) 2000 Ng Pheng Siong. All rights reserved."""
 
 import hashlib
 
-from M2Crypto import DSA, Rand
+from M2Crypto import BIO, DSA, Rand
 from tests import unittest
 
 
@@ -109,6 +109,19 @@ class DSATestCase(unittest.TestCase):
         assert dsa2.check_key()
         r, s = dsa.sign(self.data)
         assert dsa2.verify(self.data, r, s)
+
+    def test_pub_key_without_params(self):
+        # SubjectPublicKeyInfo with omitted p, q and g (RFC 3279, 2.3.2)
+        pem = (
+            b"-----BEGIN PUBLIC KEY-----\n"
+            b"MBEwCQYHKoZIzjgEAQMEAAIBBQ==\n"
+            b"-----END PUBLIC KEY-----\n"
+        )
+        dsa = DSA.load_pub_key_bio(BIO.MemoryBuffer(pem))
+        with self.assertRaises(DSA.DSAError):
+            len(dsa)
+        with self.assertRaises(DSA.DSAError):
+            dsa.p
 
 
 def suite():

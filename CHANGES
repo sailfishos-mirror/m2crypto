@@ -46,6 +46,9 @@ Unreleased
   The digest must now be exactly as long as the hash output:
   sign_rsassa_pss() raises RSAError otherwise and verify_rsassa_pss()
   returns 0. Reported by Anthropic OSS Scanner as ANT-2026-ZCNIUNB6.
+- Fix a NULL pointer dereference in len() and truth tests of a DSA
+  public key without domain parameters. They now raise DSAError.
+  Reported by Anthropic OSS Scanner as ANT-2026-WQH2UL2D.
 
 0.51.0 - 2026-09-09
 -------------------

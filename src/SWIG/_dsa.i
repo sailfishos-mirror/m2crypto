@@ -475,8 +475,12 @@ int dsa_check_pub_key(DSA *dsa) {
 }
 
 int dsa_keylen(DSA *dsa) {
-    const BIGNUM* p;
+    const BIGNUM* p = NULL;
     DSA_get0_pqg(dsa, &p, NULL, NULL);
+    if (!p) {
+        PyErr_SetString(_dsa_err, "'p' is unset");
+        return -1;
+    }
     return BN_num_bits(p);
 }
 

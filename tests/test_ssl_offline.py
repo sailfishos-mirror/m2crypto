@@ -69,9 +69,25 @@ class ContextTestCase(unittest.TestCase):
         self.assertFalse(opts & m2.SSL_OP_NO_TLSv1_1)
 
 
+class ConnectionTestCase(unittest.TestCase):
+    def test_set_client_CA_list_from_context(self):
+        """Each Connection must get its own copy of the Context's CA list.
+
+        Sharing the Context's list made every Connection free it again.
+        """
+        ctx = SSL.Context()
+        ctx.set_client_CA_list_from_file("tests/ca.pem")
+        for _ in range(2):
+            conn = SSL.Connection(ctx)
+            conn.set_client_CA_list_from_context()
+            del conn
+        # test will get here only if the previous won't crash
+
+
 def suite():
     t_suite = unittest.TestSuite()
     t_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(ContextTestCase))
+    t_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(ConnectionTestCase))
     return t_suite
 
 

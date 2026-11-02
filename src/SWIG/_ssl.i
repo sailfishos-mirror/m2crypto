@@ -489,7 +489,9 @@ void ssl_set_client_CA_list_from_file(SSL *ssl, const char *ca_file) {
 }
 
 void ssl_set_client_CA_list_from_context(SSL *ssl, SSL_CTX *ctx) {
-    SSL_set_client_CA_list(ssl, SSL_CTX_get_client_CA_list(ctx));
+    /* SSL_set_client_CA_list() takes ownership of the stack, while
+     * SSL_CTX_get_client_CA_list() returns the one still owned by ctx. */
+    SSL_set_client_CA_list(ssl, SSL_dup_CA_list(SSL_CTX_get_client_CA_list(ctx)));
 }
 
 int ssl_set_session_id_context(SSL *ssl, PyObject *sid_ctx) {

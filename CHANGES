@@ -8,6 +8,10 @@ Unreleased
 - Fix a use-after-free in SMIME.write() with a data BIO and a PKCS7 that
   is not a detached signature. Such calls now raise SMIME_Error.
   Reported by Anthropic OSS Scanner as ANT-2026-SNORY04Z.
+- Fix a double free in SSL.Connection.set_client_CA_list_from_context(),
+  which handed the context-owned CA list to the connection. Each
+  connection now gets its own copy. Reported by Anthropic OSS Scanner as
+  ANT-2026-K150J1IH.
 
 0.51.0 - 2026-09-09
 -------------------

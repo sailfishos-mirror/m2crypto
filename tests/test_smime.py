@@ -5,6 +5,7 @@
 Copyright (C) 2006 Open Source Applications Foundation. All Rights Reserved.
 """
 
+import base64
 import os.path
 
 from M2Crypto import BIO, EVP, Rand, SMIME, X509
@@ -138,6 +139,46 @@ class SMIMETestCase(unittest.TestCase):
         s.load_key("tests/signer_key.pem", "tests/signer.pem")
         with self.assertRaises(SMIME.SMIME_Error):
             s.sign(buf, SMIME.PKCS7_DETACHED, "invalid digest name")
+
+    def test_write_multi_not_detached(self):
+        # multipart/signed output (write() with a data BIO) is only defined
+        # for a detached signature; for any other PKCS7 OpenSSL would take
+        # the output MemoryBuffer's storage as the PKCS7 content.
+        s = SMIME.SMIME()
+        s.load_key("tests/signer_key.pem", "tests/signer.pem")
+        opaque = s.sign(BIO.MemoryBuffer(self.cleartext), 0)
+        der = BIO.MemoryBuffer()
+        opaque.write_der(der)
+
+        # multipart/signed whose signature part carries its own content
+        loaded, data = SMIME.smime_load_pkcs7_bio(
+            BIO.MemoryBuffer(
+                b"MIME-Version: 1.0\n"
+                b"Content-Type: multipart/signed;"
+                b' protocol="application/x-pkcs7-signature";'
+                b' micalg="sha-256"; boundary="xx"\n\n'
+                b"--xx\n" + self.cleartext + b"\n--xx\n"
+                b"Content-Type: application/x-pkcs7-signature\n"
+                b"Content-Transfer-Encoding: base64\n\n"
+                + base64.encodebytes(der.read())
+                + b"\n--xx--\n"
+            )
+        )
+        self.assertIsInstance(data, BIO.BIO)
+        enveloped, _ = SMIME.smime_load_pkcs7_bio(self.encrypted)
+
+        for p7 in (opaque, loaded, enveloped):
+            out = BIO.MemoryBuffer()
+            with self.assertRaises(SMIME.SMIME_Error):
+                s.write(out, p7, BIO.MemoryBuffer(self.cleartext))
+            self.assertEqual(len(out), 0)
+            self.assertEqual(out.write(b"still writable"), 14)
+
+        # a detached signature still round-trips
+        out = BIO.MemoryBuffer()
+        p7 = s.sign(BIO.MemoryBuffer(self.cleartext), SMIME.PKCS7_DETACHED)
+        self.assertEqual(s.write(out, p7, BIO.MemoryBuffer(self.cleartext)), 1)
+        self.assertIn(b"Content-Type: multipart/signed", out.read())
 
     def test_sign_nondefault_digest(self):
         buf = BIO.MemoryBuffer(self.cleartext)

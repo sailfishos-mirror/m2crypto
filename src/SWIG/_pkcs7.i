@@ -199,10 +199,26 @@ PyObject *pkcs7_verify0(PKCS7 *pkcs7, STACK_OF(X509) *stack, X509_STORE *store, 
 }
 %}
 
-%threadallow smime_write_pkcs7_multi;
 %inline %{
 int smime_write_pkcs7_multi(BIO *bio, PKCS7 *pkcs7, BIO *data, int flags) {
-    return SMIME_write_PKCS7(bio, pkcs7, data, flags | PKCS7_DETACHED);
+    int ret;
+
+    /* multipart/signed output is defined only for a detached signature.
+     * For any other PKCS7, PKCS7_dataFinal() takes the first memory BIO
+     * in the chain - here the caller's bio - for the content and hands its
+     * buffer over to pkcs7, which then frees it.
+     */
+    if (!PKCS7_is_detached(pkcs7)) {
+        /* PKCS7_ctrl() queues an error for non-signed types */
+        ERR_clear_error();
+        PyErr_SetString(_smime_err,
+                        "data given, but pkcs7 is not a detached signature");
+        return 0;
+    }
+    Py_BEGIN_ALLOW_THREADS
+    ret = SMIME_write_PKCS7(bio, pkcs7, data, flags | PKCS7_DETACHED);
+    Py_END_ALLOW_THREADS
+    return ret;
 }
 %}
 

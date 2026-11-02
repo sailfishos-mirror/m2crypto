@@ -5,6 +5,9 @@ Unreleased
   Returned sessions now hold their own OpenSSL reference, so the session
   and connection can safely be released in either order. Reported by
   Anthropic OSS Scanner as ANT-2026-5DSZ8KZ7.
+- Fix a use-after-free in SMIME.write() with a data BIO and a PKCS7 that
+  is not a detached signature. Such calls now raise SMIME_Error.
+  Reported by Anthropic OSS Scanner as ANT-2026-SNORY04Z.
 
 0.51.0 - 2026-09-09
 -------------------

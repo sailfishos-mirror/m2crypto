@@ -930,6 +930,39 @@ class MiscSSLClientTestCase(BaseSSLClientTestCase):
             self.stop_server(pid)
         self.assertIn(self.test_output, data)
 
+    def test_get_peer_cert_chain_outlives_session(self):
+        # s_server sends TLS 1.3 session tickets after the handshake;
+        # the client processes them during the first read(), which
+        # replaces the SSL_SESSION (and the STACK_OF(X509) it owns) the
+        # chain was taken from.
+        pid = self.start_server(self.args)
+        try:
+            ctx = SSL.Context()
+            ctx.set_verify(SSL.verify_peer | SSL.verify_fail_if_no_peer_cert, 9)
+            ctx.load_verify_locations("tests/ca.pem")
+            s = SSL.Connection(ctx)
+            try:
+                s.connect(self.srv_addr)
+            except SSL.SSLError as e:
+                self.fail(e)
+            chain = s.get_peer_cert_chain()
+            self.assertIsNotNone(chain)
+            expected = [x.as_der() for x in chain]
+            der_before = chain.as_der()
+            data = self.http_get(s)
+            der_after = chain.as_der()
+            s.close()
+            del s
+            del ctx
+            gc.collect()
+        finally:
+            self.stop_server(pid)
+        self.assertIn(self.test_output, data)
+        self.assertEqual(der_after, der_before)
+        self.assertEqual([x.as_der() for x in chain], expected)
+        self.assertEqual(chain.as_der(), der_before)
+        self.assertEqual(chain[0].get_subject().CN, "localhost")
+
     def test_verify_cert_fail(self):
         pid = self.start_server(self.args)
         try:

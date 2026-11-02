@@ -1136,8 +1136,18 @@ const SSL_CIPHER *sk_ssl_cipher_value(STACK_OF(SSL_CIPHER) *stack, int idx) {
     return sk_SSL_CIPHER_value(stack, idx);
 }
 
+/* SSL_get_peer_cert_chain() only lends the stack of the current SSL_SESSION,
+ * which libssl replaces on a TLS 1.3 session ticket or on a renegotiation, so
+ * copy it and take a reference to each certificate; the caller owns the stack
+ * and its items.
+ */
 STACK_OF(X509) *ssl_get_peer_cert_chain(SSL *ssl) {
-    return SSL_get_peer_cert_chain(ssl);
+    STACK_OF(X509) *chain;
+
+    if ((chain = SSL_get_peer_cert_chain(ssl)) == NULL) {
+        return NULL;
+    }
+    return X509_chain_up_ref(chain);
 }
 
 int sk_x509_num(STACK_OF(X509) *stack) {

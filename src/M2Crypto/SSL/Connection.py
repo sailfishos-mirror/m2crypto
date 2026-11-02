@@ -599,15 +599,14 @@ class Connection:
         """Return the peer certificate chain; if the peer did not provide
         a certificate chain, return None.
 
-        :warning: The returned chain will be valid only for as long as the
-                  connection object is alive. Once the connection object
-                  gets freed, the chain will be freed as well.
+        :return: Reference counted (i.e. safe to use even after the
+                 connection object is gone) chain as X509_Stack.
         """
         c = m2.ssl_get_peer_cert_chain(self.ssl)
         if c is None:
             return None
-        # No need to free the pointer coz OpenSSL does.
-        return X509.X509_Stack(c)
+        # Need to free the stack and its items coz OpenSSL doesn't.
+        return X509.X509_Stack(c, 1, 1)
 
     def get_cipher(self) -> Optional[Cipher]:
         """Return an M2Crypto.SSL.Cipher object for this connection; if the

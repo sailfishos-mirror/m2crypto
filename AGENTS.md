@@ -76,3 +76,9 @@ The agent may run inside a Flatpak sandbox without `make`, `swig` or
 `gcc`. Build and test through the host instead, e.g.
 `flatpak-spawn --host distrobox enter plan9 -- sh -c 'cd <repo> && make check'`
 (the `plan9` Tumbleweed container has the build dependencies installed).
+
+When running individual tests with `PYTHONPATH` pointing at
+`build/lib.*`, remember that the pure-Python modules there are copies
+made by `setup.py build`. After editing `src/M2Crypto/*.py`, run
+`python3 setup.py build` again (not just `build_ext`), or the tests
+silently exercise the old Python code.

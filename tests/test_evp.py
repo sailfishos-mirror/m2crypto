@@ -779,6 +779,16 @@ class PBKDF2TestCase(unittest.TestCase):
         ret = EVP.pbkdf2(password, salt, iter, keylen)
         self.assertEqual(ret, unhexlify(b"6a8970bf68c92caea84a8df285108586"))
 
+    def test_invalid_iter(self):
+        for iter in (0, -1):
+            with self.assertRaises(EVP.EVPError):
+                EVP.pbkdf2(b"password", b"12345678", iter, 32)
+
+    def test_invalid_keylen(self):
+        for keylen in (0, -1):
+            with self.assertRaises(EVP.EVPError):
+                EVP.pbkdf2(b"password", b"12345678", 1000, keylen)
+
 
 class HMACTestCase(unittest.TestCase):
     data1 = [
@@ -822,6 +832,11 @@ class HMACTestCase(unittest.TestCase):
                     raise
         with self.assertRaises(ValueError):
             EVP.HMAC(d[0], algo="nosuchalgo")
+
+    def test_hmac_failure(self):
+        # HMAC() refuses XOF digests
+        with self.assertRaises(EVP.EVPError):
+            m2.hmac(b"key", b"data", m2.get_digestbyname("shake128"))
 
     def make_chain_HMAC(self, key, start, input, algo="sha256"):  # noqa
         chain = []

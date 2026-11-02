@@ -30,6 +30,10 @@ Unreleased
 - Fix a use-after-free in X509_Name_Entry.get_object(). It now returns
   an owned copy, so set_object() can no longer free an object still in
   use. Reported by Anthropic OSS Scanner as ANT-2026-51PDQUXL.
+- Fix EVP.pbkdf2() returning uninitialised memory when key derivation
+  fails, e.g. for an iteration count below one. Failed PBKDF2, HMAC and
+  EVP_BytesToKey calls now raise EVPError. Reported by Anthropic OSS
+  Scanner as ANT-2026-R752T14H.
 
 0.51.0 - 2026-09-09
 -------------------

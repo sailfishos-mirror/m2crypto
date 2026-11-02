@@ -305,6 +305,18 @@ PyObject *pkcs5_pbkdf2_hmac_sha1(PyObject *pass,
     PyObject *ret;
     Py_buffer passbuf, saltbuf;
 
+    /* OpenSSL < 3 silently runs a single round for iter <= 0; OpenSSL 3
+     * rejects it. Refuse it ourselves so the behaviour does not depend on
+     * the linked library (cf. hashlib.pbkdf2_hmac()). */
+    if (iter < 1) {
+        PyErr_SetString(_evp_err, "invalid iteration count");
+        return NULL;
+    }
+    if (keylen < 1) {
+        PyErr_SetString(_evp_err, "invalid key length");
+        return NULL;
+    }
+
     if (m2_PyObject_GetBufferInt(pass, &passbuf, PyBUF_SIMPLE) == -1)
       return NULL;
     if (m2_PyObject_GetBufferInt(salt, &saltbuf, PyBUF_SIMPLE) == -1) {
@@ -319,9 +331,16 @@ PyObject *pkcs5_pbkdf2_hmac_sha1(PyObject *pass,
         return NULL;
     }
 
-    PKCS5_PBKDF2_HMAC_SHA1((char *) passbuf.buf, passbuf.len,
-                           (unsigned char *) saltbuf.buf, saltbuf.len,
-                           iter, keylen, key);
+    if (!PKCS5_PBKDF2_HMAC_SHA1((char *) passbuf.buf, passbuf.len,
+                                (unsigned char *) saltbuf.buf, saltbuf.len,
+                                iter, keylen, key)) {
+        m2_PyErr_Msg(_evp_err);
+        OPENSSL_cleanse(key, keylen);
+        PyMem_Free(key);
+        m2_PyBuffer_Release(pass, &passbuf);
+        m2_PyBuffer_Release(salt, &saltbuf);
+        return NULL;
+    }
 
     ret = PyBytes_FromStringAndSize((char*)key, keylen);
     OPENSSL_cleanse(key, keylen);
@@ -467,7 +486,13 @@ PyObject *hmac(PyObject *key, PyObject *data, const EVP_MD *md) {
         m2_PyBuffer_Release(data, &dbuf);
         return NULL;
     }
-    HMAC(md, kbuf.buf, kbuf.len, dbuf.buf, dbuf.len, blob, &blen);
+    if (!HMAC(md, kbuf.buf, kbuf.len, dbuf.buf, dbuf.len, blob, &blen)) {
+        m2_PyErr_Msg(_evp_err);
+        PyMem_Free(blob);
+        m2_PyBuffer_Release(key, &kbuf);
+        m2_PyBuffer_Release(data, &dbuf);
+        return NULL;
+    }
     blob = PyMem_Realloc(blob, blen);
 
     ret = PyBytes_FromStringAndSize(blob, blen);
@@ -513,6 +538,12 @@ PyObject *bytes_to_key(const EVP_CIPHER *cipher, EVP_MD *md,
     klen = EVP_BytesToKey(cipher, md, (unsigned char *)sbuf.buf,
         (unsigned char *)dbuf.buf, dbuf.len, iter,
         key, NULL); /* Since we are not returning IV no need to derive it */
+    if (!klen) {
+        m2_PyErr_Msg(_evp_err);
+        m2_PyBuffer_Release(data, &dbuf);
+        m2_PyBuffer_Release(salt, &sbuf);
+        return NULL;
+    }
 
     ret = PyBytes_FromStringAndSize((char*)key, klen);
     m2_PyBuffer_Release(data, &dbuf);

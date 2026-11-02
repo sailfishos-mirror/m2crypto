@@ -34,6 +34,10 @@ Unreleased
   fails, e.g. for an iteration count below one. Failed PBKDF2, HMAC and
   EVP_BytesToKey calls now raise EVPError. Reported by Anthropic OSS
   Scanner as ANT-2026-R752T14H.
+- Fix heap over-reads of short keys, IVs and salts in EVP.Cipher,
+  EVP_BytesToKey and BIO.CipherStream. Buffers shorter than the cipher
+  needs now raise. An empty salt now derives the unsalted key. Reported
+  by Anthropic OSS Scanner as ANT-2026-SR2LJQ4C.
 
 0.51.0 - 2026-09-09
 -------------------

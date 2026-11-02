@@ -487,7 +487,7 @@ class CipherTestCase(unittest.TestCase):
         k = EVP.Cipher(
             algo,
             b"goethe",
-            b"12345678",
+            b"1234567812345678",
             enc,
             1,
             "sha256",
@@ -503,7 +503,7 @@ class CipherTestCase(unittest.TestCase):
         j = EVP.Cipher(
             algo,
             b"goethe",
-            b"12345678",
+            b"1234567812345678",
             dec,
             1,
             "sha256",
@@ -757,6 +757,24 @@ class CipherTestCase(unittest.TestCase):
             m2.cipher_init(ctx, m2.aes_128_cbc(), None, None, 1)
         finally:
             m2.cipher_ctx_free(ctx)
+
+    def test_cipher_init_short_key_iv(self):
+        key = b"\x01" * 16
+        iv = b"\x02" * 16
+        for op in (0, 1):
+            with self.assertRaises(EVP.EVPError):
+                EVP.Cipher("aes_128_cbc", key, iv[:4], op)
+            with self.assertRaises(EVP.EVPError):
+                EVP.Cipher("aes_128_cbc", key[:15], iv, op)
+            with self.assertRaises(EVP.EVPError):
+                EVP.Cipher("aes_256_cbc", key, iv, op)
+            with self.assertRaises(EVP.EVPError):
+                EVP.Cipher("aes_128_gcm", key, iv[:11], op)
+            with self.assertRaises(EVP.EVPError):
+                EVP.Cipher("aes_128_cbc", b"pw", iv, op, 1, "sha256", b"salt")
+            # ECB takes no IV, and an empty salt means no salt.
+            EVP.Cipher("aes_128_ecb", key, b"", op)
+            EVP.Cipher("aes_128_cbc", b"pw", iv, op, 1, "sha256", b"")
 
 
 class PBKDF2TestCase(unittest.TestCase):

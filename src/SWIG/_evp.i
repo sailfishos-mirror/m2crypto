@@ -534,8 +534,18 @@ PyObject *bytes_to_key(const EVP_CIPHER *cipher, EVP_MD *md,
         return NULL;
     }
 
-    assert((sbuf.len == 8) || (sbuf.len == 0));
-    klen = EVP_BytesToKey(cipher, md, (unsigned char *)sbuf.buf,
+    /* EVP_BytesToKey() reads PKCS5_SALT_LEN bytes from a non-NULL salt,
+     * whatever the size of the buffer is. */
+    if (sbuf.len != 0 && sbuf.len < PKCS5_SALT_LEN) {
+        PyErr_Format(_evp_err,
+                     "Invalid salt: expected at least %d bytes, got %zd",
+                     PKCS5_SALT_LEN, sbuf.len);
+        m2_PyBuffer_Release(data, &dbuf);
+        m2_PyBuffer_Release(salt, &sbuf);
+        return NULL;
+    }
+    klen = EVP_BytesToKey(cipher, md,
+        sbuf.len ? (unsigned char *)sbuf.buf : NULL,
         (unsigned char *)dbuf.buf, dbuf.len, iter,
         key, NULL); /* Since we are not returning IV no need to derive it */
     if (!klen) {
@@ -572,6 +582,25 @@ PyObject *cipher_init(EVP_CIPHER_CTX *ctx, const EVP_CIPHER *cipher,
             PyErr_Clear();
             PyErr_Format(_evp_err, "Invalid IV: empty buffer object");
         }
+        return NULL;
+    }
+
+    /* EVP_CipherInit() takes no lengths: it reads as many bytes as the
+     * cipher needs, whatever the size of the buffers is. */
+    if (key != Py_None && kbuf.len < EVP_CIPHER_key_length(cipher)) {
+        PyErr_Format(_evp_err,
+                     "Invalid key: expected at least %d bytes, got %zd",
+                     EVP_CIPHER_key_length(cipher), kbuf.len);
+        m2_PyBuffer_Release(key, &kbuf);
+        m2_PyBuffer_Release(iv, &ibuf);
+        return NULL;
+    }
+    if (iv != Py_None && ibuf.len < EVP_CIPHER_iv_length(cipher)) {
+        PyErr_Format(_evp_err,
+                     "Invalid IV: expected at least %d bytes, got %zd",
+                     EVP_CIPHER_iv_length(cipher), ibuf.len);
+        m2_PyBuffer_Release(key, &kbuf);
+        m2_PyBuffer_Release(iv, &ibuf);
         return NULL;
     }
 

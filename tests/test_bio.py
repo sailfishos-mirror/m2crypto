@@ -67,7 +67,12 @@ def get_ciphers():
                 cf = BIO.CipherStream(mem)
                 # Use dummy key/iv. We only want to know if the cipher
                 # can be initialized.
-                cf.set_cipher(cipher_name, b"1234567890123456", b"1234567890123456", 1)
+                cf.set_cipher(
+                    cipher_name,
+                    b"12345678901234567890123456789012",
+                    b"1234567890123456",
+                    1,
+                )
                 available_ciphers.append(cipher_name)
             except BIO.BIOError:
                 log.info("Cipher %s not available, skipping.", cipher_name)
@@ -117,6 +122,13 @@ class CipherStreamTestCase(unittest.TestCase):
     def test_nosuchalgo(self):
         with self.assertRaises(ValueError):
             self.try_algo("nosuchalgo4567")
+
+    def test_short_key_iv(self):
+        cf = BIO.CipherStream(BIO.MemoryBuffer())
+        with self.assertRaises(BIO.BIOError):
+            cf.set_cipher("aes_128_cbc", 16 * b"k", 4 * b"i", 1)
+        with self.assertRaises(BIO.BIOError):
+            cf.set_cipher("aes_256_cbc", 16 * b"k", 16 * b"i", 1)
 
 
 def suite():

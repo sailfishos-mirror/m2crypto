@@ -14,6 +14,7 @@
 
 %apply Pointer NONNULL { BIO * };
 %apply Pointer NONNULL { BIO_METHOD * };
+%apply Pointer NONNULL { EVP_CIPHER * };
 
 %rename(bio_s_bio) BIO_s_bio;
 extern BIO_METHOD *BIO_s_bio(void);
@@ -257,6 +258,18 @@ PyObject *bio_set_cipher(BIO *b, EVP_CIPHER *c, PyObject *key, PyObject *iv, int
       m2_PyBuffer_Release(key, &kbuf);
       PyErr_SetString(PyExc_ValueError, "Reading of IV from buffer failed.");
       return NULL;
+    }
+
+    /* BIO_set_cipher() takes no lengths: it reads as many bytes as the
+     * cipher needs, whatever the size of the buffers is. */
+    if (kbuf.len < EVP_CIPHER_key_length(c) ||
+        ibuf.len < EVP_CIPHER_iv_length(c)) {
+        PyErr_Format(PyExc_ValueError,
+                     "Cipher needs a key of at least %d bytes and an IV of at least %d bytes.",
+                     EVP_CIPHER_key_length(c), EVP_CIPHER_iv_length(c));
+        m2_PyBuffer_Release(iv, &ibuf);
+        m2_PyBuffer_Release(key, &kbuf);
+        return NULL;
     }
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L

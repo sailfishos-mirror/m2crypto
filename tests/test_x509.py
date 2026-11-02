@@ -1034,6 +1034,56 @@ class X509_StoreContextTestCase(unittest.TestCase):
         store_ctx.add_crls(crl_stack)
         self.assertFalse(store_ctx.verify_cert())
 
+    def test_verify_cert_with_temporaries(self):
+        # The context borrows the store, cert, untrusted stack and CRLs
+        # without taking a reference; it must keep them alive itself when
+        # the caller does not hold them (e.g. passes them inline).
+        def trusted_store(ca_file, flags=0):
+            store = X509.X509_Store()
+            store.add_x509(X509.load_cert(ca_file))
+            store.set_flags(flags)
+            return store
+
+        def untrusted_stack(cert_file):
+            stack = X509.X509_Stack()
+            stack.push(X509.load_cert(cert_file))
+            return stack
+
+        def crl_stack(crl_file):
+            stack = X509.CRL_Stack()
+            stack.push(X509.load_crl(crl_file))
+            return stack
+
+        # Certificate signed by the CA in the store is verified OK and
+        # the chain that was verified is the one that was passed in
+        store_ctx = X509.X509_Store_Context()
+        store_ctx.init(
+            trusted_store("tests/ca.pem"),
+            X509.load_cert("tests/x509.pem"),
+            untrusted_stack("tests/x509.pem"),
+        )
+        self.assertTrue(store_ctx.verify_cert())
+        self.assertEqual(store_ctx.get1_chain()[0].get_subject().CN, "X509")
+
+        # Self-signed certificate not issued by that CA is rejected
+        store_ctx = X509.X509_Store_Context()
+        store_ctx.init(
+            trusted_store("tests/ca.pem"),
+            X509.load_cert("tests/crl_data/certs/revoking_ca.pem"),
+        )
+        self.assertFalse(store_ctx.verify_cert())
+
+        # Revoked certificate is rejected with a CRL stack passed inline
+        crl_flags = X509.m2.X509_V_FLAG_CRL_CHECK | X509.m2.X509_V_FLAG_CRL_CHECK_ALL
+        store_ctx = X509.X509_Store_Context()
+        store_ctx.init(
+            trusted_store("tests/crl_data/certs/revoking_ca.pem", crl_flags),
+            X509.load_cert("tests/crl_data/certs/revoked_cert.pem"),
+        )
+        store_ctx.add_crls(crl_stack("tests/crl_data/certs/revoking_crl.pem"))
+        self.assertFalse(store_ctx.verify_cert())
+        self.assertEqual(store_ctx.get_error(), X509.m2.X509_V_ERR_CERT_REVOKED)
+
 
 class CRL_StackTestCase(unittest.TestCase):
     def test_new(self):

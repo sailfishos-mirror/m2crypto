@@ -19,6 +19,10 @@ Unreleased
   signer certificates are now reference counted and outlive the PKCS7
   and the supplied certificate stack. Reported by Anthropic OSS Scanner
   as ANT-2026-LU7QL7SI.
+- Fix use-after-free in X509.X509_Store_Context, which did not keep the
+  store, certificate, untrusted chain and CRLs passed to init() and
+  add_crls() alive. Reported by Anthropic OSS Scanner as
+  ANT-2026-H41JKVL2.
 
 0.51.0 - 2026-09-09
 -------------------

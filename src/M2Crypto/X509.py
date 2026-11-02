@@ -1247,6 +1247,13 @@ class X509_Store_Context(object):
         ret = m2.x509_store_ctx_init(self.ctx, store._ptr(), cert._ptr(), untrusted_ptr)
         if ret < 1:
             raise X509Error(Err.get_error())
+        # X509_STORE_CTX_init() only borrows the pointers (no reference
+        # is taken), so keep the Python owners alive as long as this
+        # context uses them. A re-init drops any CRLs set previously.
+        self._store = store
+        self._cert = cert
+        self._untrusted = untrusted
+        self._crls = None
 
     def add_crls(self, crls):
         """
@@ -1256,6 +1263,8 @@ class X509_Store_Context(object):
         """
         assert isinstance(crls, CRL_Stack)
         m2.x509_store_ctx_set0_crls(self.ctx, crls._ptr())
+        # set0: the context borrows the stack, keep its owner alive
+        self._crls = crls
 
     def verify_cert(self):
         """

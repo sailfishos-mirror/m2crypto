@@ -360,8 +360,16 @@ class X509_Name_Entry(object):
         return m2.x509_name_entry_set_data(self.x509_name_entry, type, data)
 
     def get_object(self) -> ASN1.ASN1_Object:
-        obj_ptr = m2.x509_name_entry_get_object(self.x509_name_entry)
-        return ASN1.ASN1_Object(obj_ptr, _pyfree=0)
+        """
+        Get the field name.
+
+        :return: a copy of the field name; set_object() frees the one
+                 stored in the entry, so it must not be handed out.
+        """
+        obj_ptr = m2.obj_dup(m2.x509_name_entry_get_object(self.x509_name_entry))
+        if obj_ptr is None:
+            raise X509Error(Err.get_error())
+        return ASN1.ASN1_Object(obj_ptr, _pyfree=1)
 
     def get_data(self) -> ASN1.ASN1_String:
         str_ptr = m2.x509_name_entry_get_data(self.x509_name_entry)

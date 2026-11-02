@@ -27,6 +27,9 @@ Unreleased
   returned chain is now a reference-counted copy, so it stays valid when
   a TLS 1.3 session ticket replaces the session or the connection is
   gone. Reported by Anthropic OSS Scanner as ANT-2026-ZCKBUK2F.
+- Fix a use-after-free in X509_Name_Entry.get_object(). It now returns
+  an owned copy, so set_object() can no longer free an object still in
+  use. Reported by Anthropic OSS Scanner as ANT-2026-51PDQUXL.
 
 0.51.0 - 2026-09-09
 -------------------

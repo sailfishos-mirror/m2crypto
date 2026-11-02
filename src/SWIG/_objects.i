@@ -35,6 +35,9 @@ extern int OBJ_txt2nid(const char *s);
 %rename(obj_txt2obj) OBJ_txt2obj;
 extern ASN1_OBJECT * OBJ_txt2obj(const char *s, int no_name);
 
+%rename(obj_dup) OBJ_dup;
+extern ASN1_OBJECT * OBJ_dup(const ASN1_OBJECT *o);
+
 
 %rename(_obj_obj2txt) OBJ_obj2txt;
 extern int OBJ_obj2txt(char *, int, const ASN1_OBJECT *, int);

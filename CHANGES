@@ -38,6 +38,10 @@ Unreleased
   EVP_BytesToKey and BIO.CipherStream. Buffers shorter than the cipher
   needs now raise. An empty salt now derives the unsalted key. Reported
   by Anthropic OSS Scanner as ANT-2026-SR2LJQ4C.
+- Fix RSA.sign_rsassa_pss() signing and returning an uninitialised
+  buffer, and so disclosing heap contents, when the PSS parameters do
+  not fit the key. It now raises RSAError. Reported by Anthropic OSS
+  Scanner as ANT-2026-VH6FC98D.
 
 0.51.0 - 2026-09-09
 -------------------

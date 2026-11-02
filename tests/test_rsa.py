@@ -312,6 +312,19 @@ class RSATestCase(unittest.TestCase):
                     "%s salt length %d" % (algo, salt_length),
                 )
 
+    def test_sign_rsassa_pss_salt_too_long(self):
+        """
+        Testing that sign_rsassa_pss raises instead of signing an
+        unwritten buffer when the PSS parameters do not fit the key
+        (a 2048-bit key with SHA-256 allows at most 222 salt bytes).
+        """
+        rsa = RSA.load_key(self.privkey)
+        digest = hashlib.sha256(b"This is the message string").digest()
+        with self.assertRaises(RSA.RSAError):
+            m2.rsa_padding_add_pkcs1_pss(rsa.rsa, digest, m2.sha256(), 300)
+        with self.assertRaises(RSA.RSAError):
+            rsa.sign_rsassa_pss(digest, "sha256", 300)
+
     def test_sign_bad_method(self):
         """
         Testing calling sign with an unsupported message digest algorithm

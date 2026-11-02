@@ -374,7 +374,10 @@ PyObject *rsa_padding_add_pkcs1_pss(RSA *rsa, PyObject *digest, EVP_MD *hash, in
         hash,
         salt_length);
 
-    if (result == -1) {
+    /* RSA_padding_add_PKCS1_PSS() returns 1 on success and 0 on failure
+     * (e.g. salt or digest too large for the key); on failure tbuf is
+     * left unwritten and must not be returned. */
+    if (result != 1) {
         m2_PyErr_Msg(_rsa_err);
         OPENSSL_cleanse(tbuf, tlen);
         OPENSSL_free(tbuf);

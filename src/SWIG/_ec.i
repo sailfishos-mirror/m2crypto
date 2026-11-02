@@ -27,6 +27,8 @@
 extern EC_KEY *EC_KEY_new(void);
 %rename(ec_key_free) EC_KEY_free;
 extern void EC_KEY_free(EC_KEY *);
+%rename(ec_key_up_ref) EC_KEY_up_ref;
+extern int EC_KEY_up_ref(EC_KEY *);
 %rename(ec_key_size) ECDSA_size;
 extern int ECDSA_size(const EC_KEY *);
 %rename(ec_key_gen_key) EC_KEY_generate_key;

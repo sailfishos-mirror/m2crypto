@@ -12,6 +12,9 @@ Unreleased
   which handed the context-owned CA list to the connection. Each
   connection now gets its own copy. Reported by Anthropic OSS Scanner as
   ANT-2026-K150J1IH.
+- Fix a use-after-free in EC.pub(). The returned EC_pub now holds its
+  own reference to the key, so it stays valid after the key pair is
+  gone. Reported by Anthropic OSS Scanner as ANT-2026-2FV26P2R.
 
 0.51.0 - 2026-09-09
 -------------------

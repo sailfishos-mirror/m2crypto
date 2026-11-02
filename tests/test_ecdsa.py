@@ -84,6 +84,20 @@ class ECDSATestCase(unittest.TestCase):
         assert ec2.verify_dsa(self.data, r, s)
         assert not ec2.verify_dsa(self.data, s, r)
 
+    def test_pub_outlives_key_pair(self):
+        # The EC_pub returned by pub() shares the key pair's EC_KEY; it
+        # must stay valid after the key pair itself has been dropped.
+        ec = EC.load_key(self.privkey)
+        r, s = ec.sign_dsa(self.data)
+        ec_pub = ec.pub()
+        del ec
+        other = EC.gen_params(EC.NID_prime256v1)
+        other.gen_key()
+        assert ec_pub.check_key()
+        self.assertEqual(ec_pub.get_der(), EC.load_pub_key(self.pubkey).get_der())
+        assert ec_pub.verify_dsa(self.data, r, s)
+        assert not ec_pub.verify_dsa_asn1(self.data, other.sign_dsa_asn1(self.data))
+
     def test_genparam(self):
         ec = EC.gen_params(tested_curve[0])
         self.assertEqual(len(ec), tested_curve[1])

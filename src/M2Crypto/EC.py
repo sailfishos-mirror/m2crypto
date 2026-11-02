@@ -161,8 +161,11 @@ class EC(object):
         m2.ec_key_gen_key(self.ec)
 
     def pub(self) -> "EC_pub":
-        # Don't let python free
-        return EC_pub(self.ec, 0)
+        # The EC_pub shares our EC_KEY, so give it a reference of its
+        # own: the key must outlive this object if the EC_pub does.
+        if m2.ec_key_up_ref(self.ec) != 1:
+            ec_error()
+        return EC_pub(self.ec, 1)
 
     def sign_dsa(self, digest: bytes) -> Tuple[bytes, bytes]:
         """

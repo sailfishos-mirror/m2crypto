@@ -748,10 +748,35 @@ PyObject *digest_sign_update(EVP_MD_CTX *ctx, PyObject *blob) {
     Py_RETURN_NONE;
 }
 
+/* EdDSA keys only support the one-shot EVP_DigestSign()/EVP_DigestVerify().
+ * OpenSSL 3.0 doesn't reject the update/final sequence for them and
+ * EVP_DigestSignFinal()/EVP_DigestVerifyFinal() end up calling a NULL
+ * function pointer, so refuse it here. */
+static int md_ctx_oneshot_only(EVP_MD_CTX *ctx) {
+    EVP_PKEY_CTX *pctx = EVP_MD_CTX_pkey_ctx(ctx);
+    EVP_PKEY *pkey = pctx ? EVP_PKEY_CTX_get0_pkey(pctx) : NULL;
+
+    if (pkey == NULL)
+        return 0;
+
+    switch (EVP_PKEY_base_id(pkey)) {
+        case EVP_PKEY_ED25519:
+        case EVP_PKEY_ED448:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 PyObject *digest_sign_final(EVP_MD_CTX *ctx) {
     PyObject *ret;
     unsigned char *sigbuf;
     size_t siglen;
+
+    if (md_ctx_oneshot_only(ctx)) {
+        PyErr_SetString(_evp_err, "only oneshot supported");
+        return NULL;
+    }
 
     if (!EVP_DigestSignFinal(ctx, NULL, &siglen)) {
         m2_PyErr_Msg(_evp_err);
@@ -836,6 +861,11 @@ int digest_verify_update(EVP_MD_CTX *ctx, PyObject *blob) {
 int digest_verify_final(EVP_MD_CTX *ctx, PyObject *blob) {
     Py_buffer sigbuf;
     int ret;
+
+    if (md_ctx_oneshot_only(ctx)) {
+        PyErr_SetString(_evp_err, "only oneshot supported");
+        return -1;
+    }
 
     if (m2_PyObject_GetBufferInt(blob, &sigbuf, PyBUF_SIMPLE) == -1)
         return -1;

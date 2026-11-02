@@ -266,7 +266,8 @@ class PKey(object):
         """
         if self.md is None:
             raise EVPError("Digest algorithm not set")
-        m2.sign_init(self.ctx, self.md)
+        if m2.sign_init(self.ctx, self.md) != 1:
+            raise EVPError(Err.get_error())
 
     def sign_update(self, data: bytes) -> None:
         """
@@ -294,7 +295,8 @@ class PKey(object):
         """
         if self.md is None:
             raise EVPError("Digest algorithm not set")
-        m2.verify_init(self.ctx, self.md)
+        if m2.verify_init(self.ctx, self.md) != 1:
+            raise EVPError(Err.get_error())
 
     def verify_update(self, data: bytes) -> int:
         """
@@ -320,9 +322,11 @@ class PKey(object):
         Initialise digest signing operation with self.
         """
         if self.md is None:
-            m2.digest_sign_init(self.ctx, self.pkey)
+            ret = m2.digest_sign_init(self.ctx, self.pkey)
         else:
-            m2.digest_sign_init(self.ctx, None, self.md, None, self.pkey)
+            ret = m2.digest_sign_init(self.ctx, None, self.md, None, self.pkey)
+        if ret != 1:
+            raise EVPError(Err.get_error())
 
     def digest_sign_update(self, data: bytes) -> None:
         """
@@ -359,9 +363,11 @@ class PKey(object):
         Initialise verification operation with self.
         """
         if self.md is None:
-            m2.digest_verify_init(self.ctx, self.pkey)
+            ret = m2.digest_verify_init(self.ctx, self.pkey)
         else:
-            m2.digest_verify_init(self.ctx, None, self.md, None, self.pkey)
+            ret = m2.digest_verify_init(self.ctx, None, self.md, None, self.pkey)
+        if ret != 1:
+            raise EVPError(Err.get_error())
 
     def digest_verify_update(self, data: bytes) -> int:
         """

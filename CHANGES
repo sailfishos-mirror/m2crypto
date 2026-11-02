@@ -49,6 +49,11 @@ Unreleased
 - Fix a NULL pointer dereference in len() and truth tests of a DSA
   public key without domain parameters. They now raise DSAError.
   Reported by Anthropic OSS Scanner as ANT-2026-WQH2UL2D.
+- Fix crashes in EVP.PKey digest signing and verification when context
+  initialisation fails, e.g. for Ed25519 keys with an external digest.
+  The init methods now raise EVPError, and digest_sign_final() and
+  digest_verify_final() refuse EdDSA keys, which support only one-shot
+  operation. Reported by Anthropic OSS Scanner as ANT-2026-BK4LRI6I.
 
 0.51.0 - 2026-09-09
 -------------------

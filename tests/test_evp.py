@@ -390,6 +390,31 @@ class EVPTestCase(unittest.TestCase):
         pkey.digest_verify_init()
         self.assertEqual(pkey.digest_verify(sig, b"test  message  not"), 0)
 
+    def test_digest_init_failure(self):
+        # EdDSA does not take an external digest, so the default
+        # "sha256" context can't be initialised and must not be used
+        pkey = EVP.load_key("tests/ed25519.priv.pem")
+        with self.assertRaises(EVP.EVPError):
+            pkey.digest_sign_init()
+
+        pkey = EVP.load_key_pubkey("tests/ed25519.pub.pem")
+        with self.assertRaises(EVP.EVPError):
+            pkey.digest_verify_init()
+
+    def test_digest_final_oneshot_only(self):
+        # EdDSA only supports digest_sign()/digest_verify()
+        pkey = EVP.load_key("tests/ed25519.priv.pem")
+        pkey.reset_context(None)
+        pkey.digest_sign_init()
+        with self.assertRaises(EVP.EVPError):
+            pkey.digest_sign_final()
+
+        pkey = EVP.load_key_pubkey("tests/ed25519.pub.pem")
+        pkey.reset_context(None)
+        pkey.digest_verify_init()
+        with self.assertRaises(EVP.EVPError):
+            pkey.digest_verify_final(b"\0" * 64)
+
     @unittest.skipIf(m2.OPENSSL_NO_EC != 0, "Relies on support for EC")
     def test_digest_verify_final(self):
         pkey = EVP.load_key("tests/ec.priv.pem")

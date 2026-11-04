@@ -70,6 +70,18 @@ class CipherStreamPolicyTests(unittest.TestCase):
 class GCMPolicyTests(unittest.TestCase):
     """An incoming tag cannot select a weaker authentication policy."""
 
+    def test_gcm_iv_length(self):
+        for iv in (b"i" * 11, b"i" * 12 + b"\x00" * 4, b"i" * 12 + b"\x01" * 4):
+            with self.assertRaises(EVP.EVPError):
+                EVP.Cipher("aes_128_gcm", b"k" * 16, iv, 1)
+        cipher = EVP.Cipher("aes_128_gcm", b"k" * 16, b"i" * 12, 1)
+        self.assertEqual(cipher.set_iv_len(12), 1)
+        with self.assertRaises(ValueError):
+            cipher.set_iv_len(16)
+        # A tag control needs a buffer, never a NULL pointer with a length.
+        with self.assertRaises(TypeError):
+            m2.cipher_ctrl_set(cipher.ctx, 0x11, 16)
+
     def test_full_length_tags(self):
         key, iv, message = b"k" * 16, b"i" * 12, b"authenticated"
         enc = EVP.Cipher("aes_128_gcm", key, iv, 1)

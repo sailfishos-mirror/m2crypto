@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- AES-GCM now requires exactly 12 IV bytes instead of silently truncating
+  longer nonces. set_iv_len(12) works; other lengths are explicitly rejected.
+
 - EVP.Cipher.set_tag() now requires a full 16-byte authentication tag;
   message-supplied truncated tags can no longer weaken verification.
 

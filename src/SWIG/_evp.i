@@ -175,7 +175,22 @@ PyObject *cipher_update_aad(EVP_CIPHER_CTX *ctx, PyObject *blob) {
 PyObject *cipher_ctrl_set(EVP_CIPHER_CTX *ctx, int cmd, PyObject *arg) {
     Py_buffer buf;
     int ret;
-    if (arg == Py_None) {
+    if (PyLong_Check(arg)) {
+        long length;
+        if (cmd != EVP_CTRL_AEAD_SET_IVLEN) {
+            PyErr_SetString(PyExc_TypeError,
+                            "integer arguments are only valid for IV length controls");
+            return NULL;
+        }
+        length = PyLong_AsLong(arg);
+        if (PyErr_Occurred())
+            return NULL;
+        if (length < 0 || length > INT_MAX) {
+            PyErr_SetString(PyExc_ValueError, "invalid cipher control length");
+            return NULL;
+        }
+        ret = EVP_CIPHER_CTX_ctrl(ctx, cmd, (int)length, NULL);
+    } else if (arg == Py_None) {
         ret = EVP_CIPHER_CTX_ctrl(ctx, cmd, 0, NULL);
     } else if (m2_PyObject_GetBuffer(arg, &buf, PyBUF_SIMPLE) == -1) {
         return NULL;
@@ -599,6 +614,14 @@ PyObject *cipher_init(EVP_CIPHER_CTX *ctx, const EVP_CIPHER *cipher,
         PyErr_Format(_evp_err,
                      "Invalid IV: expected at least %d bytes, got %zd",
                      EVP_CIPHER_iv_length(cipher), ibuf.len);
+        m2_PyBuffer_Release(key, &kbuf);
+        m2_PyBuffer_Release(iv, &ibuf);
+        return NULL;
+    }
+
+    if (iv != Py_None && EVP_CIPHER_mode(cipher) == EVP_CIPH_GCM_MODE &&
+        ibuf.len != 12) {
+        PyErr_SetString(_evp_err, "GCM requires an exact 12-byte IV");
         m2_PyBuffer_Release(key, &kbuf);
         m2_PyBuffer_Release(iv, &ibuf);
         return NULL;

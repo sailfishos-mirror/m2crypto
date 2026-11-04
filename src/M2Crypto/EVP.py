@@ -162,14 +162,8 @@ class Cipher(object):
         """
         Set the IV length for AEAD modes.
         """
-        # EVP_CIPHER_CTX_ctrl uses a specific command for IV length.
-        # For GCM, it's usually 0x10 (EVP_CIPHER_CTX_IV_LEN).
-        # We'll use the constant if available, or the value 0.
-        # Actually, the command is EVP_CIPHER_CTX_ctrl(ctx, EVP_CIPHER_CTX_IV_LEN, &len, 0).
-        # Since we don't have the constant in Python, we'll use the value.
-        # But wait, I should probably define these constants.
-        # For now, let's use 0 as a placeholder or try to find the constant.
-        # In OpenSSL, EVP_CIPHER_CTX_IV_LEN is often 0.
+        if length != 12:
+            raise ValueError("only 12-byte GCM IVs are supported")
         return m2.cipher_ctrl_set(self.ctx, 0x9, length)
 
     def set_tag(self, tag: bytes) -> int:

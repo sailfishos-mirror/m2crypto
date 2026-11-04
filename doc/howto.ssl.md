@@ -135,6 +135,20 @@ SSL servers are different in that they typically do not require the
 client to send a certificate, so there is usually no certificate
 checking. Also, it is typically useless to perform host name checking.
 
+## Verification callback ownership
+
+`Context.set_verify()` stores its callback on that context, and
+`X509_Store.set_verify_cb()` stores its callback on that store. Installing
+a permissive policy on another object does not change an existing strict
+policy. Replacing a callback releases the old one once any current call
+finishes. High-level callback ownership is visible to Python's garbage
+collector, so a callback may refer back to its context or store without
+creating a permanently retained native reference cycle.
+
+A store obtained from `Context.get_cert_store()` retains its context.
+After setting a callback on that borrowed store, the context retains the
+store's policy until it is replaced or the context is collected.
+
 ## Code Samples
 
 The best samples of how to use the various SSL objects are in the tests

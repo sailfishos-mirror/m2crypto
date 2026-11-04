@@ -6,6 +6,8 @@ import os
 import socket
 import ssl
 import threading
+import gc
+import weakref
 
 from M2Crypto import BIO, DH, EC, EVP, SSL, X509, ftpslib, httpslib, m2, m2urllib2
 from tests import unittest
@@ -357,6 +359,152 @@ class TLSReadTests(unittest.TestCase):
             thread.join(4)
         self.assertFalse(thread.is_alive())
         self.assertEqual(errors, [])
+
+
+class CallbackIsolationTests(unittest.TestCase):
+    """Verification callbacks must remain local and have collectable owners."""
+
+    def test_store_isolation_and_replacement(self):
+        cert = X509.load_cert("tests/x509.pem")
+        strict, permissive = X509.X509_Store(), X509.X509_Store()
+        reject, allow = mock.Mock(return_value=0), mock.Mock(return_value=1)
+        strict.set_verify_cb(reject)
+        permissive.set_verify_cb(allow)
+        verify = X509.X509_Store_Context()
+        verify.init(strict, cert)
+        self.assertEqual(verify.verify_cert(), 0)
+        self.assertTrue(reject.called)
+        allow.assert_not_called()
+        strict.set_verify_cb(lambda ok, store: 1)
+        verify.init(strict, cert)
+        self.assertEqual(verify.verify_cert(), 1)
+
+    def test_callback_cycles_collect(self):
+        class Callback:
+            def __init__(self, owner):
+                self.owner = owner
+
+            def __call__(self, ok, store):
+                return ok
+
+        for factory in (SSL.Context, X509.X509_Store):
+            owner = factory()
+            callback = Callback(owner)
+            if isinstance(owner, SSL.Context):
+                owner.set_verify(SSL.verify_peer, 9, callback)
+            else:
+                owner.set_verify_cb(callback)
+            owner_ref, callback_ref = weakref.ref(owner), weakref.ref(callback)
+            del callback, owner
+            gc.collect()
+            self.assertIsNone(owner_ref())
+            self.assertIsNone(callback_ref())
+
+    def test_borrowed_store_policy_lives_with_context(self):
+        ctx = SSL.Context()
+        callback = mock.Mock(return_value=0)
+        ctx.get_cert_store().set_verify_cb(callback)
+        gc.collect()
+        verify = X509.X509_Store_Context()
+        verify.init(ctx.get_cert_store(), X509.load_cert("tests/x509.pem"))
+        self.assertEqual(verify.verify_cert(), 0)
+        self.assertTrue(callback.called)
+
+    def test_reentrant_replacement(self):
+        store = X509.X509_Store()
+
+        def replace(ok, context):
+            store.set_verify_cb(lambda ok, context: 1)
+            return 0
+
+        store.set_verify_cb(replace)
+        context = X509.X509_Store_Context()
+        context.init(store, X509.load_cert("tests/x509.pem"))
+        self.assertEqual(context.verify_cert(), 0)
+        context.init(store, X509.load_cert("tests/x509.pem"))
+        self.assertEqual(context.verify_cert(), 1)
+
+    def test_raw_callback_released_on_reset(self):
+        ctx = SSL.Context()
+        callback = mock.Mock(return_value=1)
+        callback_ref = weakref.ref(callback)
+        m2.ssl_ctx_set_verify(ctx.ctx, SSL.verify_peer, callback)
+        del callback
+        gc.collect()
+        self.assertIsNotNone(callback_ref())
+        m2.ssl_ctx_set_verify_default(ctx.ctx, SSL.verify_peer)
+        gc.collect()
+        self.assertIsNone(callback_ref())
+
+    def test_concurrent_stores(self):
+        barrier = threading.Barrier(2, timeout=3)
+        errors = []
+
+        def verify(expected):
+            try:
+                store = X509.X509_Store()
+                for _ in range(5):
+                    store.set_verify_cb(lambda ok, context: expected)
+                    barrier.wait()
+                    context = X509.X509_Store_Context()
+                    context.init(store, X509.load_cert("tests/x509.pem"))
+                    self.assertEqual(context.verify_cert(), expected)
+                    barrier.wait()
+            except BaseException as exc:
+                errors.append(exc)
+                barrier.abort()
+
+        threads = [
+            threading.Thread(target=verify, args=(value,), daemon=True)
+            for value in (0, 1)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+
+    def test_tls_context_isolation(self):
+        strict, permissive = SSL.Context(), SSL.Context()
+        reject, allow = mock.Mock(return_value=0), mock.Mock(return_value=1)
+        strict.set_verify(SSL.verify_peer, 9, reject)
+        permissive.set_verify(SSL.verify_peer, 9, allow)
+        self.assertFalse(self._handshake(strict))
+        self.assertTrue(reject.called)
+        allow.assert_not_called()
+        self.assertTrue(self._handshake(permissive))
+        self.assertTrue(allow.called)
+
+    def _handshake(self, ctx):
+        server_sock, client_sock = socket.socketpair()
+        server_sock.settimeout(3)
+        client_sock.settimeout(3)
+        server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
+        server_ctx.load_cert_chain("tests/x509.pem")
+
+        def serve():
+            try:
+                with server_ctx.wrap_socket(server_sock, server_side=True):
+                    pass
+            except (ssl.SSLError, OSError):
+                server_sock.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        conn = SSL.Connection(ctx, client_sock)
+        try:
+            conn.setup_ssl()
+            conn.set_connect_state()
+            try:
+                return conn.connect_ssl() == 1
+            except SSL.SSLError:
+                return False
+        finally:
+            conn.close()
+            thread.join(4)
+            self.assertFalse(thread.is_alive())
 
 
 class OpenerPolicyTests(unittest.TestCase):

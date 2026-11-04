@@ -28,6 +28,10 @@ Python's `ssl.OP_ALL` deliberately excludes
 `SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS`, unlike OpenSSL's `SSL_OP_ALL`.
 Account for that bit when comparing the bindings against the stdlib.
 
+Python 3.15 removes `PyWeakref_GetObject()`. Use `PyWeakref_GetRef()` on
+Python 3.13 and newer, with an incref'd borrowed-reference fallback for
+older versions. Keep the owner alive during callback attribute lookup.
+
 # Development Conventions
 
 ## Coding Style

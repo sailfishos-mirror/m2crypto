@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Verification callbacks are now isolated per SSL context and X509 store,
+  with managed lifetimes and GC-visible high-level callback ownership.
+
 - TLS reads now classify zero returns with SSL_get_error(). Fatal alerts
   and abrupt transport EOF raise; only close_notify is orderly EOF.
 

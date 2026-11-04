@@ -382,14 +382,41 @@ void ssl_ctx_set_client_CA_list_from_file(SSL_CTX *ctx, const char *ca_file) {
 }
 
 void ssl_ctx_set_verify_default(SSL_CTX *ctx, int mode) {
+    PyObject *old = NULL;
+    if (m2_ssl_verify_index >= 0) {
+        old = SSL_CTX_get_ex_data(ctx, m2_ssl_verify_index);
+        if (!SSL_CTX_set_ex_data(ctx, m2_ssl_verify_index, NULL)) {
+            PyErr_NoMemory();
+            return;
+        }
+    }
     SSL_CTX_set_verify(ctx, mode, NULL);
+    Py_XDECREF(old);
+}
+
+void ssl_ctx_set_verify_owned(SSL_CTX *ctx, int mode, PyObject *pyfunc, PyObject *owner) {
+    PyObject *data, *old;
+    if (m2_ssl_verify_index < 0)
+        m2_ssl_verify_index = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, m2_verify_data_free);
+    if (m2_ssl_verify_index < 0) {
+        PyErr_NoMemory();
+        return;
+    }
+    data = m2_verify_data(pyfunc, owner);
+    if (data == NULL)
+        return;
+    old = SSL_CTX_get_ex_data(ctx, m2_ssl_verify_index);
+    if (!SSL_CTX_set_ex_data(ctx, m2_ssl_verify_index, data)) {
+        Py_DECREF(data);
+        PyErr_NoMemory();
+        return;
+    }
+    SSL_CTX_set_verify(ctx, mode, ssl_verify_callback);
+    Py_XDECREF(old);
 }
 
 void ssl_ctx_set_verify(SSL_CTX *ctx, int mode, PyObject *pyfunc) {
-    Py_XDECREF(ssl_verify_cb_func);
-    Py_INCREF(pyfunc);
-    ssl_verify_cb_func = pyfunc;
-    SSL_CTX_set_verify(ctx, mode, ssl_verify_callback);
+    ssl_ctx_set_verify_owned(ctx, mode, pyfunc, Py_None);
 }
 
 void x509_store_ctx_set_error(X509_STORE_CTX *ctx, int err) {

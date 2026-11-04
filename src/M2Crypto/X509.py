@@ -1299,6 +1299,9 @@ class X509_Store(object):
     X509 Store
     """
 
+    _owner: Any = None
+    _verify_callback: Optional[Callable[[int, C.X509_STORE_CTX], int]] = None
+
     def __init__(self, store: Optional[C.X509_STORE] = None, _pyfree: int = 0) -> None:
         """
         :param store: binary data for OpenSSL X509_STORE_CTX type.
@@ -1369,7 +1372,16 @@ class X509_Store(object):
         if not callable(callback):
             raise X509Error("set_verify(): callback is not callable")
 
-        m2.x509_store_set_verify_cb(self.store, callback)
+        previous = getattr(self, "_verify_callback", None)
+        self._verify_callback = callback
+        try:
+            m2.x509_store_set_verify_cb_owned(self.store, callback, self)
+        except BaseException:
+            self._verify_callback = previous
+            raise
+        if self._owner is not None:
+            # Keep policies on a borrowed Context store alive with that Context.
+            self._owner._verify_store = self
 
     def set_flags(self, flags: int) -> int:
         """

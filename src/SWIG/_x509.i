@@ -1001,11 +1001,29 @@ SSL *x509_store_ctx_get_ex_data(X509_STORE_CTX *ctx, int idx) {
   return (SSL *)X509_STORE_CTX_get_ex_data(ctx, idx);
 }
 
-void x509_store_set_verify_cb(X509_STORE *store, PyObject *pyfunc) {
-    Py_XDECREF(x509_store_verify_cb_func);
-    Py_INCREF(pyfunc);
-    x509_store_verify_cb_func = pyfunc;
+void x509_store_set_verify_cb_owned(X509_STORE *store, PyObject *pyfunc, PyObject *owner) {
+    PyObject *data, *old;
+    if (m2_store_verify_index < 0)
+        m2_store_verify_index = X509_STORE_get_ex_new_index(0, NULL, NULL, NULL, m2_verify_data_free);
+    if (m2_store_verify_index < 0) {
+        PyErr_NoMemory();
+        return;
+    }
+    data = m2_verify_data(pyfunc, owner);
+    if (data == NULL)
+        return;
+    old = X509_STORE_get_ex_data(store, m2_store_verify_index);
+    if (!X509_STORE_set_ex_data(store, m2_store_verify_index, data)) {
+        Py_DECREF(data);
+        PyErr_NoMemory();
+        return;
+    }
     X509_STORE_set_verify_cb(store, x509_store_verify_callback);
+    Py_XDECREF(old);
+}
+
+void x509_store_set_verify_cb(X509_STORE *store, PyObject *pyfunc) {
+    x509_store_set_verify_cb_owned(store, pyfunc, Py_None);
 }
 %}
 

@@ -229,149 +229,144 @@ static void m2_PyErr_Msg_Caller(PyObject *err_type, const char* caller) {
     }
 }
 
-/* C callbacks invoked by OpenSSL; these in turn call back into
-Python. */
+/* Verification policies belong to their native context/store, never a global.
+ * High-level owners keep callbacks in GC-visible attributes; native ex_data
+ * retains only a weak owner reference. Raw bindings retain the callable. */
+static int m2_ssl_verify_index = -1;
+static int m2_store_verify_index = -1;
+
+static void m2_verify_data_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
+                                int index, long argl, void *argp) {
+    PyGILState_STATE state = PyGILState_Ensure();
+    Py_XDECREF((PyObject *)ptr);
+    PyGILState_Release(state);
+}
+
+static PyObject *m2_verify_data(PyObject *callback, PyObject *owner) {
+    PyObject *weak, *data;
+    if (!PyCallable_Check(callback)) {
+        PyErr_SetString(PyExc_TypeError, "verification callback is not callable");
+        return NULL;
+    }
+    if (owner == Py_None)
+        return Py_BuildValue("(OO)", callback, Py_None);
+    weak = PyWeakref_NewRef(owner, NULL);
+    if (weak == NULL)
+        return NULL;
+    data = Py_BuildValue("(OO)", Py_None, weak);
+    Py_DECREF(weak);
+    return data;
+}
+
+static PyObject *m2_verify_callable(PyObject *data) {
+    PyObject *owner = NULL, *callback;
+    if (data == NULL)
+        return NULL;
+    if (PyTuple_GET_ITEM(data, 1) == Py_None) {
+        callback = PyTuple_GET_ITEM(data, 0);
+        Py_INCREF(callback);
+        return callback;
+    }
+#if PY_VERSION_HEX >= 0x030D0000
+    if (PyWeakref_GetRef(PyTuple_GET_ITEM(data, 1), &owner) <= 0)
+        return NULL;
+#else
+    owner = PyWeakref_GetObject(PyTuple_GET_ITEM(data, 1));
+    if (owner == NULL || owner == Py_None)
+        return NULL;
+    Py_INCREF(owner);
+#endif
+    callback = PyObject_GetAttrString(owner, "_verify_callback");
+    Py_DECREF(owner);
+    return callback;
+}
+
+static PyObject *m2_store_context_object(X509_STORE_CTX *ctx) {
+    PyObject *module, *klass, *pointer, *result = NULL;
+    PyObject *self = NULL;
+    module = PyImport_ImportModule("M2Crypto.X509");
+    if (module == NULL)
+        return NULL;
+    klass = PyObject_GetAttrString(module, "X509_Store_Context");
+    Py_DECREF(module);
+    if (klass == NULL)
+        return NULL;
+    pointer = SWIG_NewPointerObj(ctx, SWIGTYPE_p_X509_STORE_CTX, 0);
+    if (pointer != NULL) {
+        result = PyObject_CallFunction(klass, "Oi", pointer, 0);
+        Py_DECREF(pointer);
+    }
+    Py_DECREF(klass);
+    return result;
+}
+
+static int m2_call_verify(PyObject *callback, int ok, X509_STORE_CTX *ctx,
+                          int allow_old_style) {
+    PyObject *result = NULL, *store = NULL, *cert = NULL, *context = NULL;
+    PyObject *self = NULL;
+    int new_style = 1, ret = 0;
+    if (callback == NULL)
+        return 0;
+    if (allow_old_style) {
+        if (PyMethod_Check(callback)) {
+            PyCodeObject *code = (PyCodeObject *)PyFunction_GetCode(PyMethod_Function(callback));
+            new_style = code != NULL && code->co_argcount == 3;
+        } else if (PyFunction_Check(callback)) {
+            PyCodeObject *code = (PyCodeObject *)PyFunction_GetCode(callback);
+            new_style = code != NULL && code->co_argcount == 2;
+        }
+    }
+    if (new_style) {
+        store = m2_store_context_object(ctx);
+        if (store != NULL)
+            result = PyObject_CallFunction(callback, "iO", ok, store);
+    } else if (PyErr_WarnEx(PyExc_DeprecationWarning,
+                            "Old style callback, use cb_func(ok, store) instead", 1) == 0) {
+        SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
+        if (ssl != NULL) {
+            cert = SWIG_NewPointerObj(X509_STORE_CTX_get_current_cert(ctx), SWIGTYPE_p_X509, 0);
+            context = SWIG_NewPointerObj(SSL_get_SSL_CTX(ssl), SWIGTYPE_p_SSL_CTX, 0);
+            if (cert != NULL && context != NULL)
+                result = PyObject_CallFunction(callback, "OOiii", context, cert,
+                    X509_STORE_CTX_get_error(ctx), X509_STORE_CTX_get_error_depth(ctx), ok);
+        }
+    }
+    if (result != NULL) {
+        long value = PyLong_AsLong(result);
+        if (!PyErr_Occurred())
+            ret = value > 0;
+    }
+    Py_XDECREF(result);
+    Py_XDECREF(store);
+    Py_XDECREF(cert);
+    Py_XDECREF(context);
+    return ret;
+}
 
 int ssl_verify_callback(int ok, X509_STORE_CTX *ctx) {
-    PyObject *argv, *ret;
-    PyObject *_x509_store_ctx_swigptr=0, *_x509_store_ctx_obj=0, *_x509_store_ctx_inst=0, *_klass=0;
-    PyObject *_x509=0, *_ssl_ctx=0;
-    SSL *ssl;
-    SSL_CTX *ssl_ctx;
-    X509 *x509;
-    int errnum, errdepth;
-    int cret;
-    int new_style_callback = 0, warning_raised_exception=0;
-    PyGILState_STATE gilstate;
-    PyObject *self = NULL; /* bug in SWIG_NewPointerObj as of 3.0.5 */
-
-    ssl = (SSL *)X509_STORE_CTX_get_app_data(ctx);
-
-    gilstate = PyGILState_Ensure();
-
-    if (PyMethod_Check(ssl_verify_cb_func)) {
-        PyObject *func;
-        PyCodeObject *code;
-        func = PyMethod_Function(ssl_verify_cb_func);
-        code = (PyCodeObject *) PyFunction_GetCode(func);
-        if (code && code->co_argcount == 3) { /* XXX Python internals */
-            new_style_callback = 1;
-        }
-    } else if (PyFunction_Check(ssl_verify_cb_func)) {
-        PyCodeObject *code = (PyCodeObject *) PyFunction_GetCode(ssl_verify_cb_func);
-        if (code && code->co_argcount == 2) { /* XXX Python internals */
-            new_style_callback = 1;
-        }
-    } else {
-        /* XXX There are lots of other callable types, but we will assume
-         * XXX that any other type of callable uses the new style callback,
-         * XXX although this is not entirely safe assumption.
-         */
-        new_style_callback = 1;
-    }
-
-    if (new_style_callback) {
-        PyObject *x509mod;
-
-        x509mod = PyDict_GetItemString(PyImport_GetModuleDict(), "M2Crypto.X509");
-        _klass = PyObject_GetAttrString(x509mod, "X509_Store_Context");
-
-        _x509_store_ctx_swigptr = SWIG_NewPointerObj((void *)ctx, SWIGTYPE_p_X509_STORE_CTX, 0);
-        _x509_store_ctx_obj = Py_BuildValue("(Oi)", _x509_store_ctx_swigptr, 0);
-
-        _x509_store_ctx_inst = PyObject_CallObject(_klass, _x509_store_ctx_obj);
-
-        argv = Py_BuildValue("(iO)", ok, _x509_store_ctx_inst);
-    } else {
-        if (PyErr_Warn(PyExc_DeprecationWarning, "Old style callback, use cb_func(ok, store) instead")) {
-            warning_raised_exception = 1;
-        }
-
-        x509 = X509_STORE_CTX_get_current_cert(ctx);
-        errnum = X509_STORE_CTX_get_error(ctx);
-        errdepth = X509_STORE_CTX_get_error_depth(ctx);
-
-        ssl = (SSL *)X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
-        ssl_ctx = SSL_get_SSL_CTX(ssl);
-
-        _x509 = SWIG_NewPointerObj((void *)x509, SWIGTYPE_p_X509, 0);
-        _ssl_ctx = SWIG_NewPointerObj((void *)ssl_ctx, SWIGTYPE_p_SSL_CTX, 0);
-        argv = Py_BuildValue("(OOiii)", _ssl_ctx, _x509, errnum, errdepth, ok);
-    }
-
-    if (!warning_raised_exception) {
-        ret = PyObject_CallObject(ssl_verify_cb_func, argv);
-    } else {
-        ret = 0;
-    }
-
-    if (!ret) {
-        /* Got an exception in PyObject_CallObject(), let's fail verification
-         * to be safe.
-         */
-        cret = 0;
-    } else {
-        /* FIXME This is possibly problematic if ret > MAXINT */
-        cret = (int)PyLong_AsLong(ret);
-    }
-    Py_XDECREF(ret);
-    Py_XDECREF(argv);
-    if (new_style_callback) {
-        Py_XDECREF(_x509_store_ctx_inst);
-        Py_XDECREF(_x509_store_ctx_obj);
-        Py_XDECREF(_x509_store_ctx_swigptr);
-        Py_XDECREF(_klass);
-    } else {
-        Py_XDECREF(_x509);
-        Py_XDECREF(_ssl_ctx);
-    }
-
-    PyGILState_Release(gilstate);
-
-    return cret;
+    PyGILState_STATE state = PyGILState_Ensure();
+    SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
+    PyObject *callback = NULL;
+    int result;
+    if (ssl != NULL && m2_ssl_verify_index >= 0)
+        callback = m2_verify_callable(SSL_CTX_get_ex_data(SSL_get_SSL_CTX(ssl), m2_ssl_verify_index));
+    result = m2_call_verify(callback, ok, ctx, 1);
+    Py_XDECREF(callback);
+    PyGILState_Release(state);
+    return result;
 }
 
 int x509_store_verify_callback(int ok, X509_STORE_CTX *ctx) {
-    PyGILState_STATE gilstate;
-    PyObject *argv, *ret;
-    PyObject *_x509_store_ctx_swigptr=0, *_x509_store_ctx_obj=0, *_x509_store_ctx_inst=0, *_klass=0;
-    int cret;
-    PyObject *self = NULL; /* bug in SWIG_NewPointerObj as of 3.0.5 */
-    PyObject *x509mod;
-
-
-    gilstate = PyGILState_Ensure();
-
-    /* Below, handle only what is called 'new style callback' in ssl_verify_callback().
-       TODO: does 'old style callback' exist any more? */
-    x509mod = PyDict_GetItemString(PyImport_GetModuleDict(), "M2Crypto.X509");
-    _klass = PyObject_GetAttrString(x509mod, "X509_Store_Context");
-    _x509_store_ctx_swigptr = SWIG_NewPointerObj((void *)ctx, SWIGTYPE_p_X509_STORE_CTX, 0);
-    _x509_store_ctx_obj = Py_BuildValue("(Oi)", _x509_store_ctx_swigptr, 0);
-
-    _x509_store_ctx_inst = PyObject_CallObject(_klass, _x509_store_ctx_obj);
-
-    argv = Py_BuildValue("(iO)", ok, _x509_store_ctx_inst);
-
-    ret = PyObject_CallObject(x509_store_verify_cb_func, argv);
-    if (!ret) {
-        /* Got an exception in PyObject_CallObject(), let's fail verification
-         * to be safe.
-         */
-        cret = 0;
-    } else {
-        cret = (int)PyLong_AsLong(ret);
-    }
-
-    Py_XDECREF(ret);
-    Py_XDECREF(argv);
-    Py_XDECREF(_x509_store_ctx_inst);
-    Py_XDECREF(_x509_store_ctx_obj);
-    Py_XDECREF(_x509_store_ctx_swigptr);
-    Py_XDECREF(_klass);
-
-    PyGILState_Release(gilstate);
-    return cret;
+    PyGILState_STATE state = PyGILState_Ensure();
+    X509_STORE *store = X509_STORE_CTX_get0_store(ctx);
+    PyObject *callback = NULL;
+    int result;
+    if (store != NULL && m2_store_verify_index >= 0)
+        callback = m2_verify_callable(X509_STORE_get_ex_data(store, m2_store_verify_index));
+    result = m2_call_verify(callback, ok, ctx, 0);
+    Py_XDECREF(callback);
+    PyGILState_Release(state);
+    return result;
 }
 
 void ssl_info_callback(const SSL *s, int where, int ret) {

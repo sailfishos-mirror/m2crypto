@@ -275,10 +275,16 @@ class Context(object):
         :param callback: Callable that can be used to specify custom
                          verification checks.
         """
-        if callback is None:
-            m2.ssl_ctx_set_verify_default(self.ctx, mode)
-        else:
-            m2.ssl_ctx_set_verify(self.ctx, mode, callback)
+        previous = getattr(self, "_verify_callback", None)
+        self._verify_callback = callback
+        try:
+            if callback is None:
+                m2.ssl_ctx_set_verify_default(self.ctx, mode)
+            else:
+                m2.ssl_ctx_set_verify_owned(self.ctx, mode, callback, self)
+        except BaseException:
+            self._verify_callback = previous
+            raise
         m2.ssl_ctx_set_verify_depth(self.ctx, depth)
 
     def get_verify_mode(self) -> int:
@@ -470,4 +476,6 @@ class Context(object):
         :warning: The store is NOT refcounted, and as such can not be relied
                   to be valid once the context goes away or is changed.
         """
-        return X509.X509_Store(m2.ssl_ctx_get_cert_store(self.ctx))
+        store = X509.X509_Store(m2.ssl_ctx_get_cert_store(self.ctx))
+        store._owner = self
+        return store

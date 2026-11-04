@@ -106,13 +106,36 @@ PyObject *dh_compute_key(DH *dh, PyObject *pubkey) {
     int klen;
     void *key;
     BIGNUM *pk;
+    const BIGNUM *q = NULL;
+    int codes = 0, checks;
     PyObject *ret;
+
+    DH_get0_pqg(dh, NULL, &q, NULL);
+    checks = dh_check(dh);
+    if (checks < 0)
+        return NULL;
+    /* Without an explicit subgroup order, require a safe-prime group.
+     * Range checks then exclude its only small subgroups. With q set,
+     * DH_check_pub_key also verifies subgroup membership. */
+    if (q != NULL)
+        checks &= ~DH_CHECK_P_NOT_SAFE_PRIME;
+    if (checks != 0) {
+        PyErr_SetString(_dh_err, "invalid or unsafe DH parameters");
+        return NULL;
+    }
 
     if (m2_PyObject_GetBufferInt(pubkey, &pkbuf, PyBUF_SIMPLE) == -1)
         return NULL;
 
     if (!(pk = BN_mpi2bn((unsigned char *)pkbuf.buf, pkbuf.len, NULL))) {
         m2_PyErr_Msg(_dh_err);
+        m2_PyBuffer_Release(pubkey, &pkbuf);
+        return NULL;
+    }
+    if (DH_check_pub_key(dh, pk, &codes) != 1 || codes != 0) {
+        PyErr_SetString(_dh_err, "invalid DH peer public key");
+        BN_free(pk);
+        m2_PyBuffer_Release(pubkey, &pkbuf);
         return NULL;
     }
     if (!(key = PyMem_Malloc(DH_size(dh)))) {

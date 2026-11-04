@@ -114,6 +114,20 @@ def _mpi(value):
 class DHPolicyTests(unittest.TestCase):
     """Parameter-check flags must reach the caller."""
 
+    def test_peer_validation(self):
+        a = DH.load_params("tests/dhparams.pem")
+        b = DH.set_params(a.p, a.g)
+        a.gen_key()
+        b.gen_key()
+        self.assertEqual(a.compute_key(b.pub), b.compute_key(a.pub))
+        p = int.from_bytes(a.p[4:], "big")
+        for peer in (0, 1, p - 1, p, p + 1):
+            with self.assertRaises(DH.DHError):
+                a.compute_key(_mpi(peer))
+        unsafe = DH.set_params(_mpi(211), _mpi(2))
+        with self.assertRaisesRegex(DH.DHError, "unsafe DH parameters"):
+            unsafe.compute_key(_mpi(4))
+
     def test_check_flags(self):
         self.assertEqual(DH.load_params("tests/dhparams.pem").check_params(), 0)
         composite = DH.set_params(_mpi(15), _mpi(2))

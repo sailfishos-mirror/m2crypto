@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- DH.compute_key() validates parameters and peer range/subgroup membership.
+  Groups without an explicit subgroup order must use a safe prime.
+
 - DH.check_params() now returns OpenSSL validation flags and raises on
   check failure rather than reporting invalid groups as valid.
 

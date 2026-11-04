@@ -58,10 +58,20 @@ class DH(object):
         return m2.dh_check(self.dh)
 
     def gen_key(self) -> None:
+        """Generate a key; an existing private exponent may be reused.
+
+        For key rotation, create a new DH object from trusted parameters.
+        Calling gen_key() again is not a guarantee of a fresh private key.
+        """
         assert m2.dh_type_check(self.dh), "'dh' type error"
         m2.dh_generate_key(self.dh)
 
     def compute_key(self, pubkey: bytes) -> bytes:
+        """Derive after validating the peer range and subgroup.
+
+        Groups without an explicit subgroup order must use a safe prime.
+        Parameter validity alone does not establish trust in their source.
+        """
         assert m2.dh_type_check(self.dh), "'dh' type error"
         return m2.dh_compute_key(self.dh, pubkey)
 

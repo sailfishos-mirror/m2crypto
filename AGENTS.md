@@ -72,6 +72,11 @@ the provider from the default context does not reliably clear its method cache.
 
 # Build environment
 
+Fedora 45 no longer provides `openssl-devel-engine`. Install that optional
+package separately with `dnf install --assumeyes --skip-unavailable`, not in
+the required dependency transaction. ENGINE support is disabled on recent
+OpenSSL versions, and the engine tests skip when it is unavailable.
+
 The agent may run inside a Flatpak sandbox without `make`, `swig` or
 `gcc`. Build and test through the host instead, e.g.
 `flatpak-spawn --host distrobox enter plan9 -- sh -c 'cd <repo> && make check'`

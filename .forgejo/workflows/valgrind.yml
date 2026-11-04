@@ -5,6 +5,7 @@ on:
     branches:
       - 'valgrind-*'
       - master
+  pull_request:
 
 jobs:
   test-valgrind:
@@ -28,7 +29,9 @@ jobs:
           dnf makecache
           dnf upgrade --allowerasing --skip-unavailable --allow-downgrade --assumeyes
           dnf install --assumeyes @development-tools fedora-packager rpmdevtools
-          dnf install --assumeyes swig python3 python3-devel python3-pip openssl-devel openssl python3-setuptools python3-twisted openssl-devel-engine python3-irc twine python3-wheel python3-flake8 python3-pexpect python3-docutils python3-mypy rpm-devel softhsm opensc
+          dnf install --assumeyes swig python3 python3-devel python3-pip openssl-devel openssl python3-setuptools python3-twisted python3-irc twine python3-wheel python3-flake8 python3-pexpect python3-docutils python3-mypy rpm-devel softhsm opensc
+          # Newer Fedora releases no longer provide the optional ENGINE headers.
+          dnf install --assumeyes --skip-unavailable openssl-devel-engine
 
       - name: Install Python build requirements
         run: |

@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Server accept() and STARTTLS now honour the documented post-connection
+  callback, use the accepted peer address, and close rejected connections.
+
 - Client STARTTLS handshakes now run the configured post-connection check
   after success and close the connection when that policy rejects a peer.
 

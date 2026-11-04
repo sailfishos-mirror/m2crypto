@@ -241,6 +241,41 @@ class HandshakePolicyTests(unittest.TestCase):
         tls.close.assert_called_once()
         self.assertIsNone(proxy.sock)
 
+    def test_server_policy(self):
+        for from_context in (False, True):
+            callback = mock.Mock(return_value=False)
+            ctx = SSL.Context(post_connection_check=callback if from_context else None)
+            accepted = mock.Mock()
+            accepted.gettimeout.return_value = None
+            listener_socket = mock.Mock()
+            listener_socket.gettimeout.return_value = None
+            listener_socket.accept.return_value = (accepted, ("peer.example", 1234))
+            listener = SSL.Connection(ctx, listener_socket)
+            if not from_context:
+                listener.set_post_connection_check_callback(callback)
+            with mock.patch.object(SSL.Connection, "setup_ssl"), mock.patch.object(
+                SSL.Connection, "accept_ssl", return_value=1
+            ), mock.patch.object(SSL.Connection, "get_peer_cert", return_value=None):
+                with self.assertRaises(SSL.Checker.SSLVerificationError):
+                    listener.accept()
+            callback.assert_called_once_with(None, "peer.example")
+            accepted.close.assert_called()
+            listener.close()
+
+    def test_starttls_server_policy(self):
+        sock = mock.Mock()
+        sock.gettimeout.return_value = None
+        sock.getpeername.return_value = ("peer.example", 1234)
+        callback = mock.Mock(return_value=False)
+        conn = SSL.Connection(SSL.Context(post_connection_check=callback), sock)
+        with mock.patch.object(conn, "setup_ssl"), mock.patch.object(
+            conn, "accept_ssl", return_value=1
+        ), mock.patch.object(conn, "get_peer_cert", return_value=None):
+            with self.assertRaises(SSL.Checker.SSLVerificationError):
+                conn.handshake_on_existing_socket(server_side=True)
+        callback.assert_called_once_with(None, "peer.example")
+        self.assertTrue(conn.closed)
+
     def test_starttls_client_policy_and_retry(self):
         sock = mock.Mock()
         sock.gettimeout.return_value = None

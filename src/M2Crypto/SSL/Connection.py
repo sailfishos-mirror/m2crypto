@@ -306,26 +306,19 @@ class Connection:
         sock, addr = self.socket.accept()
         ssl = Connection(self.ctx, sock)
         ssl.addr = addr
-        ssl.setup_ssl()
-        ssl.set_accept_state()
-        ssl.accept_ssl()
-        check = getattr(
-            self,
-            "serverPostConnectionCheck",
-            _serverPostConnectionCheck,
-        )
-        if check is not None:
-            if self.host is not None:
-                hostname = (
-                    self.host
-                    if isinstance(self.host, str)
-                    else self.host.decode("utf-8")
-                )
-            else:
-                hostname = self.addr[0]
-
-            if not check(ssl.get_peer_cert(), hostname):
-                raise SSLVerificationError("post connection check failed")
+        if hasattr(self, "postConnectionCheck"):
+            ssl.postConnectionCheck = self.postConnectionCheck
+        try:
+            ssl.setup_ssl()
+            ssl.set_accept_state()
+            if ssl.accept_ssl() != 1:
+                raise SSLError("server handshake did not complete")
+            ssl._check_peer(
+                getattr(self, "serverPostConnectionCheck", _serverPostConnectionCheck)
+            )
+        except BaseException:
+            ssl.close()
+            raise
         return ssl, addr
 
     def set_connect_state(self) -> None:
@@ -386,7 +379,10 @@ class Connection:
             else:
                 self.set_connect_state()
         if server_side:
-            return self.accept_ssl()
+            ret = self.accept_ssl()
+            if ret == 1:
+                self._check_peer(_serverPostConnectionCheck)
+            return ret
         ret = self.connect_ssl()
         if ret == 1:
             self._check_peer(self.clientPostConnectionCheck)

@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- X509 certificate, request, CRL, store and purpose verification now raise
+  X509Error on native errors rather than returning a truthy negative value.
+
 - Honour explicit HTTPS handlers in m2urllib2.build_opener(); the supplied
   handler takes precedence over the context used for a default handler.
 

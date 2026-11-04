@@ -47,6 +47,14 @@ class X509Error(ValueError):
 
 m2.x509_init(X509Error)
 
+
+def _verification_result(result: int) -> int:
+    """Return only verification success or failure; raise on native errors."""
+    if result < 0:
+        raise X509Error(Err.get_error())
+    return int(result == 1)
+
+
 V_OK = m2.X509_V_OK  # type: int
 
 
@@ -834,11 +842,12 @@ class X509(object):
         return m2.x509_sign(self.x509, pkey.pkey, mda())
 
     def verify(self, pkey: Optional[EVP.PKey] = None) -> int:
+        """Return 1 for a valid signature, 0 for mismatch; raise on errors."""
         if pkey:
-            return m2.x509_verify(self.x509, pkey.pkey)
+            return _verification_result(m2.x509_verify(self.x509, pkey.pkey))
         else:
             pubkey = self.get_pubkey()
-            return m2.x509_verify(self.x509, pubkey.pkey)
+            return _verification_result(m2.x509_verify(self.x509, pubkey.pkey))
 
     def check_ca(self) -> int:
         """
@@ -861,7 +870,7 @@ class X509(object):
         :return: 0 if the certificate purpose does not match, nonzero
                  otherwise.
         """
-        return m2.x509_check_purpose(self.x509, id, ca)
+        return _verification_result(m2.x509_check_purpose(self.x509, id, ca))
 
     def get_fingerprint(self, md: str = "sha1") -> str:
         """
@@ -1278,7 +1287,7 @@ class X509_Store_Context(object):
         """
         Verify certificate
         """
-        return m2.x509_verify_cert(self.ctx)
+        return _verification_result(m2.x509_verify_cert(self.ctx))
 
 
 def x509_store_default_cb(ok: int, ctx: C.X509_STORE_CTX) -> int:
@@ -1523,7 +1532,7 @@ class Request(object):
         :param pkey: PKey to be verified
         :return: 1 for success and 0 for failure
         """
-        return m2.x509_req_verify(self.req, pkey.pkey)
+        return _verification_result(m2.x509_req_verify(self.req, pkey.pkey))
 
     def sign(self, pkey: EVP.PKey, md: str) -> int:
         """
@@ -1709,7 +1718,7 @@ class CRL(object):
         @rtype: bool
         @return: True if CRL is signed by pkey, False otherwise
         """
-        return m2.x509_crl_verify(self.crl, pkey.pkey)
+        return _verification_result(m2.x509_crl_verify(self.crl, pkey.pkey))
 
 
 def load_crl(file: str) -> CRL:

@@ -7,6 +7,33 @@ from M2Crypto import BIO, DH, EC, EVP, SSL, X509, httpslib, m2, m2urllib2
 from tests import unittest
 
 
+class X509VerificationTests(unittest.TestCase):
+    """Negative native results must never be truthy verification success."""
+
+    def test_wrong_native_key_type(self):
+        cert = X509.load_cert("tests/x509.pem")
+        key = EVP.load_key_pubkey("tests/ec.pub.pem")
+        with self.assertRaises(X509.X509Error):
+            cert.verify(key)
+
+    def test_native_results(self):
+        obj, key = mock.Mock(), mock.Mock()
+        operations = (
+            ("x509_verify", lambda: X509.X509.verify(obj, key)),
+            ("x509_check_purpose", lambda: X509.X509.check_purpose(obj, 1, 0)),
+            ("x509_verify_cert", lambda: X509.X509_Store_Context.verify_cert(obj)),
+            ("x509_req_verify", lambda: X509.Request.verify(obj, key)),
+            ("x509_crl_verify", lambda: X509.CRL.verify(obj, key)),
+        )
+        for name, verify in operations:
+            with mock.patch.object(m2, name, return_value=-1):
+                with self.assertRaises(X509.X509Error):
+                    verify()
+            for result in (0, 1):
+                with mock.patch.object(m2, name, return_value=result):
+                    self.assertEqual(verify(), result)
+
+
 class OpenerPolicyTests(unittest.TestCase):
     """Explicit HTTPS handlers must not be shadowed by a default."""
 

@@ -63,6 +63,10 @@ class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
             self.ssl_ctx = SSL.Context()
         HTTPConnection.__init__(self, host, port)
 
+    def set_tunnel(self, host, port=None, headers=None) -> None:
+        """Reject stdlib tunnelling rather than authenticate the proxy as target."""
+        raise NotImplementedError("HTTPSConnection does not support set_tunnel()")
+
     def connect(self) -> None:
         error = None
         # We ignore the returned sockaddr because SSL.Connection.connect needs

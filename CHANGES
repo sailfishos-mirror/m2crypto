@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- HTTPSConnection.set_tunnel() now raises NotImplementedError immediately
+  instead of ignoring the tunnel and authenticating the proxy as target.
+
 - IP hostname verification now requires an iPAddress subjectAltName.
   IP commonNames are no longer accepted, including bracketed addresses.
 

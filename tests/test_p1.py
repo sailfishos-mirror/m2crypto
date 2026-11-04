@@ -34,6 +34,20 @@ class X509VerificationTests(unittest.TestCase):
                     self.assertEqual(verify(), result)
 
 
+class TunnelPolicyTests(unittest.TestCase):
+    """Unsupported tunnelling must fail before any connection or request."""
+
+    def test_set_tunnel_rejected(self):
+        conn = httpslib.HTTPSConnection("proxy.example")
+        with mock.patch("socket.getaddrinfo") as resolve:
+            with self.assertRaises(NotImplementedError):
+                conn.set_tunnel(
+                    "target.example", 443, {"Proxy-Authorization": "secret"}
+                )
+            resolve.assert_not_called()
+        self.assertIsNone(conn._tunnel_host)
+
+
 class OpenerPolicyTests(unittest.TestCase):
     """Explicit HTTPS handlers must not be shadowed by a default."""
 

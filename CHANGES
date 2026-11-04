@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- EVP.Cipher.set_tag() now requires a full 16-byte authentication tag;
+  message-supplied truncated tags can no longer weaken verification.
+
 - BIO.CipherStream now rejects AEAD ciphers because it has no API to
   exchange and authenticate their tags. Use EVP.Cipher for AES-GCM.
 

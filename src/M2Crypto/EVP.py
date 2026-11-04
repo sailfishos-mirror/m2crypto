@@ -174,10 +174,12 @@ class Cipher(object):
 
     def set_tag(self, tag: bytes) -> int:
         """
-        Set the expected authentication tag for decryption in AEAD modes.
+        Set the expected 16-byte authentication tag for AEAD decryption.
+
+        Truncated tags are not supported; input cannot select a weaker policy.
         """
-        # EVP_CIPHER_CTX_ctrl(ctx, EVP_CIPHER_CTX_TAG, tag, len)
-        # Command is usually 1.
+        if len(tag) != 16:
+            raise ValueError("authentication tags must be exactly 16 bytes")
         return m2.cipher_ctrl_set(self.ctx, 0x11, tag)
 
     def get_tag(self, length: int = 16) -> bytes:

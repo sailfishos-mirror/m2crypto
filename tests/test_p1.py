@@ -67,6 +67,32 @@ class CipherStreamPolicyTests(unittest.TestCase):
         cipher.close()
 
 
+class GCMPolicyTests(unittest.TestCase):
+    """An incoming tag cannot select a weaker authentication policy."""
+
+    def test_full_length_tags(self):
+        key, iv, message = b"k" * 16, b"i" * 12, b"authenticated"
+        enc = EVP.Cipher("aes_128_gcm", key, iv, 1)
+        ciphertext = enc.update(message) + enc.final()
+        tag = enc.get_tag()
+        for length in (0, 1, 4, 12, 15, 17):
+            dec = EVP.Cipher("aes_128_gcm", key, iv, 0)
+            with self.assertRaises(ValueError):
+                dec.set_tag(b"t" * length)
+        dec = EVP.Cipher("aes_128_gcm", key, iv, 0)
+        dec.set_tag(tag)
+        self.assertEqual(dec.update(ciphertext) + dec.final(), message)
+        dec = EVP.Cipher("aes_128_gcm", key, iv, 0)
+        dec.update(ciphertext)
+        with self.assertRaises(EVP.EVPError):
+            dec.final()
+        dec = EVP.Cipher("aes_128_gcm", key, iv, 0)
+        dec.set_tag(bytes([tag[0] ^ 1]) + tag[1:])
+        dec.update(ciphertext)
+        with self.assertRaises(EVP.EVPError):
+            dec.final()
+
+
 class OpenerPolicyTests(unittest.TestCase):
     """Explicit HTTPS handlers must not be shadowed by a default."""
 

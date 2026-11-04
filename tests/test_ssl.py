@@ -325,6 +325,7 @@ class ProxyHTTPSConnectionTestCase(unittest.TestCase):
         # Create a mock for the SSL connection
         mock_ssl_conn = MagicMock()
         mock_ssl_conn.get_session.return_value = None
+        mock_ssl_conn.handshake_on_existing_socket.return_value = 1
 
         # Track how many times HTTPConnection.connect is called
         http_connect_call_count = [0]
@@ -353,6 +354,10 @@ class ProxyHTTPSConnectionTestCase(unittest.TestCase):
                     # the connection once
                     conn.connect()
                     conn.connect()
+
+        mock_ssl_conn.set1_host.assert_called_once_with("target.example.com")
+        mock_ssl_conn.set_tlsext_host_name.assert_called_once_with("target.example.com")
+        mock_ssl_conn.handshake_on_existing_socket.assert_called_once_with()
 
         # Verify that HTTPConnection.connect was only called once
         self.assertEqual(

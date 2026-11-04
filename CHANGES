@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Client STARTTLS handshakes now run the configured post-connection check
+  after success and close the connection when that policy rejects a peer.
+
 - Export SSL_OP_* from the build headers with unsigned 64-bit masks, not
   obsolete literals. Context.clear_options() can now remove option bits.
 

@@ -46,11 +46,7 @@ class FTP_TLS(FTP):  # type: ignore [no-redef]
     def auth_tls(self):
         """Secure the control connection per AUTH TLS, aka AUTH TLS-C."""
         self.voidcmd("AUTH TLS")
-        s = SSL.Connection(self.ssl_ctx, self.sock)
-        s.setup_ssl()
-        s.set_connect_state()
-        s.connect_ssl()
-        self.sock = s
+        self.sock = self._start_tls(self.sock)
         self.file = self.sock.makefile()
 
     def auth_ssl(self):
@@ -72,9 +68,20 @@ class FTP_TLS(FTP):  # type: ignore [no-redef]
         """Initiate a data transfer."""
         conn, size = FTP.ntransfercmd(self, cmd, rest)
         if self.prot:
-            conn = SSL.Connection(self.ssl_ctx, conn)
-            conn.setup_ssl()
-            conn.set_connect_state()
-            conn.set_session(self.sock.get_session())
-            conn.connect_ssl()
+            conn = self._start_tls(conn, self.sock.get_session())
         return conn, size
+
+    def _start_tls(self, sock, session=None):
+        """Authenticate control and data connections against the FTP host."""
+        conn = SSL.Connection(self.ssl_ctx, sock)
+        try:
+            conn.set1_host(self.host)
+            conn.set_tlsext_host_name(self.host)
+            if session is not None:
+                conn.set_session(session)
+            if conn.handshake_on_existing_socket() != 1:
+                raise SSL.SSLError("FTP TLS handshake did not complete")
+        except BaseException:
+            conn.close()
+            raise
+        return conn

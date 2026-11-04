@@ -3,7 +3,7 @@
 from unittest import mock
 import urllib.request
 
-from M2Crypto import BIO, DH, EC, EVP, SSL, X509, httpslib, m2, m2urllib2
+from M2Crypto import BIO, DH, EC, EVP, SSL, X509, ftpslib, httpslib, m2, m2urllib2
 from tests import unittest
 
 
@@ -211,6 +211,60 @@ class SSLOptionTests(unittest.TestCase):
                 m2.SSL_OP_ALL & ~m2.SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS,
                 ssl.OP_ALL,
             )
+
+
+class HandshakePolicyTests(unittest.TestCase):
+    """STARTTLS must run the same policy as ordinary client connections."""
+
+    def test_adapter_upgrade_policies(self):
+        tls = mock.Mock()
+        tls.handshake_on_existing_socket.side_effect = SSL.Checker.WrongHost(
+            "target.example", "attacker.example"
+        )
+        ftp = ftpslib.FTP_TLS()
+        ftp.host = "target.example"
+        with mock.patch.object(SSL, "Connection", return_value=tls):
+            with self.assertRaises(SSL.Checker.WrongHost):
+                ftp._start_tls(mock.Mock())
+        tls.set1_host.assert_called_once_with("target.example")
+        tls.set_tlsext_host_name.assert_called_once_with("target.example")
+        tls.close.assert_called_once()
+        tls.reset_mock()
+        proxy = httpslib.ProxyHTTPSConnection("proxy.example")
+        proxy._real_host = "target.example"
+        proxy.sock = mock.Mock()
+        proxy._ssl_conn_cls = mock.Mock(return_value=tls)
+        with self.assertRaises(SSL.Checker.WrongHost):
+            proxy._start_ssl()
+        tls.set1_host.assert_called_once_with("target.example")
+        tls.set_tlsext_host_name.assert_called_once_with("target.example")
+        tls.close.assert_called_once()
+        self.assertIsNone(proxy.sock)
+
+    def test_starttls_client_policy_and_retry(self):
+        sock = mock.Mock()
+        sock.gettimeout.return_value = None
+        sock.getpeername.return_value = ("target.example", 443)
+        conn = SSL.Connection(SSL.Context(), sock)
+        callback = mock.Mock(return_value=False)
+        conn.set_post_connection_check_callback(callback)
+        with mock.patch.object(
+            conn, "setup_ssl", side_effect=lambda: setattr(conn, "sslbio", None)
+        ) as setup, mock.patch.object(
+            conn, "set_connect_state"
+        ) as state, mock.patch.object(
+            conn, "connect_ssl", side_effect=[-1, 1]
+        ), mock.patch.object(
+            conn, "get_peer_cert", return_value=None
+        ):
+            self.assertEqual(conn.handshake_on_existing_socket(), -1)
+            callback.assert_not_called()
+            with self.assertRaises(SSL.Checker.SSLVerificationError):
+                conn.handshake_on_existing_socket()
+            callback.assert_called_once_with(None, "target.example")
+            setup.assert_called_once()
+            state.assert_called_once()
+            self.assertTrue(conn.closed)
 
 
 class OpenerPolicyTests(unittest.TestCase):

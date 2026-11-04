@@ -347,26 +347,28 @@ class Connection:
         self.setup_ssl()
         self.set_connect_state()
         ret = self.connect_ssl()
-        check = getattr(
-            self,
-            "postConnectionCheck",
-            self.clientPostConnectionCheck,
-        )
-        if check is not None:
-            peer_cert = self.get_peer_cert()
-
-            if self.host is not None:
-                hostname = (
-                    self.host
-                    if isinstance(self.host, str)
-                    else self.host.decode("utf-8")
-                )
-            else:
-                hostname = self.addr[0]
-
-            if not check(peer_cert, hostname):
-                raise SSLVerificationError("post connection check failed")
+        if ret == 1:
+            self._check_peer(self.clientPostConnectionCheck)
         return ret
+
+    def _check_peer(self, default_check: Callable) -> None:
+        """Apply the configured peer policy and close on any rejection."""
+        check = getattr(self, "postConnectionCheck", default_check)
+        if check is None:
+            return
+        try:
+            hostname = self.host
+            if hostname is None and isinstance(check, Checker):
+                hostname = check.host
+            if hostname is None:
+                hostname = self.addr[0]
+            if isinstance(hostname, bytes):
+                hostname = hostname.decode("utf-8")
+            if not check(self.get_peer_cert(), hostname):
+                raise SSLVerificationError("post connection check failed")
+        except BaseException:
+            self.close()
+            raise
 
     def handshake_on_existing_socket(self, server_side: bool = False) -> Optional[int]:
         """
@@ -376,13 +378,19 @@ class Connection:
         :param server_side: Whether to perform handshake on the server side.
         :return: same as accept_ssl or connect_ssl
         """
-        self.setup_ssl()
+        if not hasattr(self, "sslbio"):
+            self.setup_addr(self.socket.getpeername())
+            self.setup_ssl()
+            if server_side:
+                self.set_accept_state()
+            else:
+                self.set_connect_state()
         if server_side:
-            self.set_accept_state()
             return self.accept_ssl()
-        else:
-            self.set_connect_state()
-            return self.connect_ssl()
+        ret = self.connect_ssl()
+        if ret == 1:
+            self._check_peer(self.clientPostConnectionCheck)
+        return ret
 
     def shutdown(self, how: int) -> None:
         m2.ssl_set_shutdown1(self.ssl, how)

@@ -115,6 +115,13 @@ wildcards such as `m*.example.com` are rejected unless
 `Checker.hostCheckFlags` is set to `0`. Hostname checking does not
 replace certificate chain validation; clients need both checks.
 
+`Connection.handshake_on_existing_socket()` also runs the configured
+post-connection check after a successful client STARTTLS handshake. Set the
+intended service identity with `conn.set1_host('mail.example.com')` before
+upgrading the socket. The TCP peer address alone may be an IP address that
+is not in the service certificate. Custom pinning callbacks also run, and
+rejection closes the connection before application traffic is sent.
+
 Calling `Connection.set1_host()` additionally asks OpenSSL to check the
 hostname during the handshake, so with `SSL.verify_peer` a mismatching
 certificate makes the handshake itself fail.

@@ -95,6 +95,8 @@ class StarttlsTest(unittest.TestCase):
         # SSL handshake
         ctx = SSL.Context()
         conn = SSL.Connection(ctx, sock)
+        # The transport uses loopback; the intended certificate identity is DNS.
+        conn.set1_host("localhost")
         ret = conn.handshake_on_existing_socket()
         self.assertEqual(ret, 1)
 

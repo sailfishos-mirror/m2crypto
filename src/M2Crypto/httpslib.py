@@ -306,10 +306,17 @@ class ProxyHTTPSConnection(HTTPSConnection):
 
     def _start_ssl(self) -> None:
         """Make this connection's socket SSL-aware."""
-        self.sock = self._ssl_conn_cls(self.ssl_ctx, self.sock)
-        self.sock.setup_ssl()
-        self.sock.set_connect_state()
-        self.sock.connect_ssl()
+        conn = self._ssl_conn_cls(self.ssl_ctx, self.sock)
+        try:
+            conn.set1_host(self._real_host)
+            conn.set_tlsext_host_name(self._real_host)
+            if conn.handshake_on_existing_socket() != 1:
+                raise SSL.SSLError("proxy TLS handshake did not complete")
+        except BaseException:
+            conn.close()
+            self.sock = None  # type: ignore[assignment]
+            raise
+        self.sock = conn
 
     def _encode_auth(self) -> Optional[str]:
         """Encode the username and password for use in the auth header."""

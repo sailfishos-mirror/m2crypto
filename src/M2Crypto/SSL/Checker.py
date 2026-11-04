@@ -216,13 +216,6 @@ class Checker:
                 fieldName="subjectAltName",
             )
 
-        if ip_host is not None:
-            # X509_check_ip_asc() never looks at the commonName. Keep the
-            # old exact-match fallback for certificates without any SAN.
-            for commonName in commonNames:
-                if _ipAddressText(commonName) == ip_host:
-                    return
-
         if not commonNames:
             raise WrongCertificate("no commonName in peer certificate")
 

@@ -277,10 +277,12 @@ class CheckerHostMatchingTestCase(unittest.TestCase):
             self.check(cert, "1.2.3.4")
 
     def test_ip_common_name_fallback(self):
-        """Certificates without SAN may still carry an IP in the CN."""
-        self.assertTrue(self.check(make_cert("1.2.3.4"), "1.2.3.4"))
-        with self.assertRaises(SSL.Checker.WrongHost):
-            self.check(make_cert("1.2.3.4"), "1.2.3.5")
+        """IP identities require iPAddress SANs, never commonNames."""
+        for host in ("1.2.3.4", "::1"):
+            for common_name in (host, "[" + host + "]"):
+                with self.subTest(host=host, common_name=common_name):
+                    with self.assertRaises(SSL.Checker.WrongHost):
+                        self.check(make_cert(common_name), host)
 
 
 class SubjectAltNamesAccessorTestCase(unittest.TestCase):

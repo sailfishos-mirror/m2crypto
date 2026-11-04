@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- IP hostname verification now requires an iPAddress subjectAltName.
+  IP commonNames are no longer accepted, including bracketed addresses.
+
 - X509 certificate, request, CRL, store and purpose verification now raise
   X509Error on native errors rather than returning a truthy negative value.
 

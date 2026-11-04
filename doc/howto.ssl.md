@@ -106,8 +106,10 @@ Hostname matching is done by OpenSSL (`X509_check_host(3)` and
 `X509_check_ip_asc(3)`) on the decoded subjectAltName entries, following
 RFC 6125. Only DNS names are compared with hostnames and only iPAddress
 entries with IP addresses; URI, email and other SAN types are never
-treated as host identities. The commonName is consulted only when the
-certificate has no DNS or IP subjectAltName at all. A single `*` wildcard
+treated as host identities. For DNS targets, the commonName is consulted
+only when the certificate has no DNS or IP subjectAltName at all. IP
+targets always require an iPAddress SAN; an IP commonName, including a
+bracketed IPv6 commonName, is never sufficient. A single `*` wildcard
 is accepted as the whole left-most label (`*.example.com`); partial
 wildcards such as `m*.example.com` are rejected unless
 `Checker.hostCheckFlags` is set to `0`. Hostname checking does not

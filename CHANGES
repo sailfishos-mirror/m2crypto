@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- EC.compute_dh_key() now checks peer group equality, curve membership,
+  subgroup validity and infinity, and raises on non-positive derivation.
+
 - DH.compute_key() validates parameters and peer range/subgroup membership.
   Groups without an explicit subgroup order must use a safe prime.
 

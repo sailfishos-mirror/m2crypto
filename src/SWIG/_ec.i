@@ -456,7 +456,16 @@ PyObject *ecdh_compute_key(EC_KEY *keypairA, EC_KEY *pubkeyB) {
     void *sharedkey;
     const EC_POINT *pkpointB;
     PyObject *ret;
-    const EC_GROUP* groupA;
+    const EC_GROUP *groupA, *groupB;
+    int capacity;
+
+    groupA = EC_KEY_get0_group(keypairA);
+    groupB = EC_KEY_get0_group(pubkeyB);
+    if (groupA == NULL || groupB == NULL ||
+        EC_GROUP_cmp(groupA, groupB, NULL) != 0) {
+        PyErr_SetString(_ec_err, "ECDH peer uses a different group");
+        return NULL;
+    }
 
     if ((pkpointB = EC_KEY_get0_public_key(pubkeyB)) == NULL)
     {
@@ -464,21 +473,28 @@ PyObject *ecdh_compute_key(EC_KEY *keypairA, EC_KEY *pubkeyB) {
         return NULL;
     }
 
-    groupA = EC_KEY_get0_group(keypairA);
-    sharedkeylen = (EC_GROUP_get_degree(groupA) + 7)/8;
+    if (EC_POINT_is_at_infinity(groupA, pkpointB) != 0 ||
+        EC_POINT_is_on_curve(groupA, pkpointB, NULL) != 1 ||
+        EC_KEY_check_key(pubkeyB) != 1) {
+        PyErr_SetString(_ec_err, "invalid ECDH peer public key");
+        return NULL;
+    }
+    capacity = sharedkeylen = (EC_GROUP_get_degree(groupA) + 7)/8;
 
     if (!(sharedkey = PyMem_Malloc(sharedkeylen))) {
         PyErr_SetString(PyExc_MemoryError, "ecdh_compute_key");
         return NULL;
     }
-    if ((sharedkeylen = ECDH_compute_key((unsigned char *)sharedkey, sharedkeylen, pkpointB, keypairA, NULL)) == -1) {
+    if ((sharedkeylen = ECDH_compute_key((unsigned char *)sharedkey, capacity, pkpointB, keypairA, NULL)) <= 0) {
         m2_PyErr_Msg(_ec_err);
+        OPENSSL_cleanse(sharedkey, capacity);
         PyMem_Free(sharedkey);
         return NULL;
     }
 
     ret = PyBytes_FromStringAndSize((const char *)sharedkey, sharedkeylen);
 
+    OPENSSL_cleanse(sharedkey, capacity);
     PyMem_Free(sharedkey);
 
     return ret;

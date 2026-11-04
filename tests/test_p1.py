@@ -140,6 +140,23 @@ class DHPolicyTests(unittest.TestCase):
             m2.dh_free(empty)
 
 
+class ECDHPolicyTests(unittest.TestCase):
+    """A public point must belong to the private key's actual group."""
+
+    def test_group_validation(self):
+        a = EC.gen_params(EC.NID_X9_62_prime256v1)
+        b = EC.gen_params(EC.NID_X9_62_prime256v1)
+        foreign = EC.gen_params(EC.NID_secp256k1)
+        for key in (a, b, foreign):
+            key.gen_key()
+        self.assertEqual(a.compute_dh_key(b.pub()), b.compute_dh_key(a.pub()))
+        with self.assertRaises(EC.ECError):
+            a.compute_dh_key(foreign.pub())
+        with self.assertRaises(EC.ECError):
+            infinity = EC.pub_key_from_params(EC.NID_X9_62_prime256v1, b"\x00")
+            a.compute_dh_key(infinity)
+
+
 class OpenerPolicyTests(unittest.TestCase):
     """Explicit HTTPS handlers must not be shadowed by a default."""
 

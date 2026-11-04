@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Export SSL_OP_* from the build headers with unsigned 64-bit masks, not
+  obsolete literals. Context.clear_options() can now remove option bits.
+
 - Reject embedded NULs in X509 name text, expected hostnames and SNI names
   instead of silently passing only their prefix to OpenSSL.
 

@@ -242,15 +242,28 @@ extern int ssl_write(SSL *ssl, PyObject *blob, double timeout = -1);
 %constant int SSL_SESS_CACHE_SERVER         = 0x002;
 %constant int SSL_SESS_CACHE_BOTH           = (SSL_SESS_CACHE_CLIENT|SSL_SESS_CACHE_SERVER);
 
-%constant int SSL_OP_ALL                  = 0x00000FFFL;
-
-%constant int SSL_OP_NO_SSLv2             = 0x01000000L;
-%constant int SSL_OP_NO_SSLv3             = 0x02000000L;
-%constant int SSL_OP_NO_TLSv1             = 0x04000000L;
-%constant int SSL_OP_NO_TLSv1_1           = 0x10000000L;
-%constant int SSL_OP_NO_TLSv1_2           = 0x08000000L;
-%constant int SSL_OP_NO_TLSv1_3           = 0x20000000L;
-%constant int SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS = 0x00000800L;
+%{
+#ifndef SSL_OP_IGNORE_UNEXPECTED_EOF
+#define SSL_OP_IGNORE_UNEXPECTED_EOF 0
+#endif
+#ifndef SSL_OP_NO_EXTENDED_MASTER_SECRET
+#define SSL_OP_NO_EXTENDED_MASTER_SECRET 0
+#endif
+#ifndef SSL_OP_ALLOW_NO_DHE_KEX
+#define SSL_OP_ALLOW_NO_DHE_KEX 0
+#endif
+%}
+%constant unsigned long long SSL_OP_ALL = SSL_OP_ALL;
+%constant unsigned long long SSL_OP_NO_SSLv2 = SSL_OP_NO_SSLv2;
+%constant unsigned long long SSL_OP_NO_SSLv3 = SSL_OP_NO_SSLv3;
+%constant unsigned long long SSL_OP_NO_TLSv1 = SSL_OP_NO_TLSv1;
+%constant unsigned long long SSL_OP_NO_TLSv1_1 = SSL_OP_NO_TLSv1_1;
+%constant unsigned long long SSL_OP_NO_TLSv1_2 = SSL_OP_NO_TLSv1_2;
+%constant unsigned long long SSL_OP_NO_TLSv1_3 = SSL_OP_NO_TLSv1_3;
+%constant unsigned long long SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS = SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS;
+%constant unsigned long long SSL_OP_IGNORE_UNEXPECTED_EOF = SSL_OP_IGNORE_UNEXPECTED_EOF;
+%constant unsigned long long SSL_OP_NO_EXTENDED_MASTER_SECRET = SSL_OP_NO_EXTENDED_MASTER_SECRET;
+%constant unsigned long long SSL_OP_ALLOW_NO_DHE_KEX = SSL_OP_ALLOW_NO_DHE_KEX;
 
 %constant int SSL_MODE_ENABLE_PARTIAL_WRITE = SSL_MODE_ENABLE_PARTIAL_WRITE;
 %constant int SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER = SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER;
@@ -428,8 +441,12 @@ int ssl_ctx_load_verify_locations(SSL_CTX *ctx, const char *cafile, const char *
 }
 
 /* SSL_CTX_set_options is a macro. */
-long ssl_ctx_set_options(SSL_CTX *ctx, long op) {
+unsigned long long ssl_ctx_set_options(SSL_CTX *ctx, unsigned long long op) {
     return SSL_CTX_set_options(ctx, op);
+}
+
+unsigned long long ssl_ctx_clear_options(SSL_CTX *ctx, unsigned long long op) {
+    return SSL_CTX_clear_options(ctx, op);
 }
 
 int bio_set_ssl(BIO *bio, SSL *ssl, int flag) {

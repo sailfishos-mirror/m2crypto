@@ -56,7 +56,7 @@ class ContextTestCase(unittest.TestCase):
         ):
             flag = getattr(m2, flag_name)
             self.assertTrue(
-                opts & flag,
+                not flag or opts & flag,
                 "Default Context() must have %s set (mask=0x%x)" % (flag_name, opts),
             )
 

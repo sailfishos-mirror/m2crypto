@@ -184,6 +184,35 @@ class TextPolicyTests(unittest.TestCase):
             conn.close()
 
 
+class SSLOptionTests(unittest.TestCase):
+    """Options must use the current OpenSSL header values and full width."""
+
+    def test_default_and_clear_options(self):
+        ctx = SSL.Context()
+        high_bit = 1 << 63
+        self.assertTrue(ctx.set_options(high_bit) & high_bit)
+        self.assertFalse(ctx.clear_options(high_bit) & high_bit)
+        for name in (
+            "SSL_OP_IGNORE_UNEXPECTED_EOF",
+            "SSL_OP_NO_EXTENDED_MASTER_SECRET",
+            "SSL_OP_ALLOW_NO_DHE_KEX",
+        ):
+            if hasattr(m2, name):
+                flag = getattr(m2, name)
+                if not flag:
+                    continue
+                self.assertFalse(ctx.set_options(0) & flag)
+                self.assertTrue(ctx.set_options(flag) & flag)
+                self.assertFalse(ctx.clear_options(flag) & flag)
+        import ssl
+
+        if ssl.OPENSSL_VERSION == m2.OPENSSL_VERSION_TEXT:
+            self.assertEqual(
+                m2.SSL_OP_ALL & ~m2.SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS,
+                ssl.OP_ALL,
+            )
+
+
 class OpenerPolicyTests(unittest.TestCase):
     """Explicit HTTPS handlers must not be shadowed by a default."""
 

@@ -459,6 +459,10 @@ class Context(object):
         """
         return m2.ssl_ctx_set_options(self.ctx, op)
 
+    def clear_options(self, op: int) -> int:
+        """Clear option bits and return the remaining OpenSSL options."""
+        return m2.ssl_ctx_clear_options(self.ctx, op)
+
     def get_cert_store(self) -> X509.X509_Store:
         """
         Get the certificate store associated with this context.

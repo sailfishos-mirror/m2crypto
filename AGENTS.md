@@ -24,6 +24,10 @@ M2Crypto uses SWIG to generate Python bindings from OpenSSL C headers.
 SWIG options are configured in the `finalize_options()` method of
 `_M2CryptoBuildExt` in `setup.py`.
 
+Python's `ssl.OP_ALL` deliberately excludes
+`SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS`, unlike OpenSSL's `SSL_OP_ALL`.
+Account for that bit when comparing the bindings against the stdlib.
+
 # Development Conventions
 
 ## Coding Style
@@ -57,6 +61,12 @@ To run a single test file or method, you must set `PYTHONPATH` to the local buil
 # Set up the environment (or look up BUILD_LIB_DIR from make output)
 export PYTHONPATH="$(find build -maxdepth 1 -type d -name "lib.*" | head -n 1)"
 ```
+
+The CLI SNI tests run `openssl s_server -msg` with an unread stdout pipe.
+On OpenSSL 3.0 that pipe can fill during the handshake, leaving the server
+blocked in `anon_pipe_write`. Bound these runs and inspect the server before
+calling a stalled handshake a TLS regression. Redirecting the verbose log to
+a temporary file avoids the fixture deadlock without skipping the tests.
 
 ## Test Certificates
 

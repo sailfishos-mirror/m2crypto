@@ -41,6 +41,21 @@ int time_t_bits() {
 %ignore PyObject_GetBuffer;
 %ignore PyObject_CheckBuffer;
 
+/* Text passed to NUL-terminated OpenSSL APIs must not change in transit. */
+%typemap(in) const char *name (char *buf = NULL, size_t size = 0, int alloc = 0) {
+    int res = SWIG_AsCharPtrAndSize($input, &buf, &size, &alloc);
+    if (!SWIG_IsOK(res))
+        SWIG_exception_fail(SWIG_TypeError, "expected text");
+    $1 = ($1_ltype)buf;
+    if (size > 0 && memchr(buf, 0, size - 1) != NULL)
+        SWIG_exception_fail(SWIG_ValueError, "embedded NUL in text");
+}
+%typemap(freearg) const char *name {
+    if (alloc$argnum == SWIG_NEWOBJ)
+        free((char *)buf$argnum);
+}
+%apply const char *name { const char *address, char *bytes, char *field };
+
 %newobject mpi_to_bn;
 %newobject bin_to_bn;
 

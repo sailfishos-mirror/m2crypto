@@ -157,6 +157,33 @@ class ECDHPolicyTests(unittest.TestCase):
             a.compute_dh_key(infinity)
 
 
+class TextPolicyTests(unittest.TestCase):
+    """Embedded NULs must not truncate validated names or expected hosts."""
+
+    def test_nul_names_and_hosts(self):
+        name = X509.X509_Name()
+        for field in ("CN", "O", "OU", "emailAddress"):
+            with self.assertRaises(ValueError):
+                setattr(name, field, "bank\x00.customer")
+        with self.assertRaises(ValueError):
+            m2.x509_name_set_by_nid(
+                name._ptr(), m2.NID_commonName, b"bank\x00.customer"
+            )
+        cert = X509.load_cert("tests/x509.pem")
+        conn = SSL.Connection(SSL.Context())
+        try:
+            for call in (
+                lambda: conn.set1_host("localhost\x00.example"),
+                lambda: conn.set_tlsext_host_name("localhost\x00.example"),
+                lambda: m2.x509_check_host(cert.x509, "localhost\x00.example", 0),
+                lambda: m2.x509_check_ip_asc(cert.x509, "127.0.0.1\x00x", 0),
+            ):
+                with self.assertRaises(ValueError):
+                    call()
+        finally:
+            conn.close()
+
+
 class OpenerPolicyTests(unittest.TestCase):
     """Explicit HTTPS handlers must not be shadowed by a default."""
 

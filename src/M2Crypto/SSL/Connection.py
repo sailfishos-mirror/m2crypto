@@ -752,6 +752,6 @@ class Connection:
         handshake itself fails when the certificate does not match.
         IP address literals are matched against iPAddress SANs.
         """
-        self.host = name
         name_str = name.decode("utf-8") if isinstance(name, bytes) else name
         m2.ssl_set1_host(self.ssl, name_str)
+        self.host = name

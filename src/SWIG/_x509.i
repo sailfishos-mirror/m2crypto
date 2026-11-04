@@ -702,7 +702,16 @@ PyObject *x509_name_by_nid(X509_NAME *name, int nid) {
 }
 
 int x509_name_set_by_nid(X509_NAME *name, int nid, PyObject *obj) {
-    return X509_NAME_add_entry_by_NID(name, nid, MBSTRING_ASC, (unsigned char *)PyBytes_AsString(obj), -1, -1, 0);
+    char *text;
+    Py_ssize_t size;
+    if (PyBytes_AsStringAndSize(obj, &text, &size) < 0)
+        return 0;
+    if (size > INT_MAX || memchr(text, 0, size) != NULL) {
+        PyErr_SetString(PyExc_ValueError, "invalid X509 name text");
+        return 0;
+    }
+    return X509_NAME_add_entry_by_NID(name, nid, MBSTRING_ASC,
+                                    (unsigned char *)text, (int)size, -1, 0);
 }
 
 /* x509_name_add_entry_by_txt */

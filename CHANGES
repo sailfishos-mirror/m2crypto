@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Honour explicit HTTPS handlers in m2urllib2.build_opener(); the supplied
+  handler takes precedence over the context used for a default handler.
+
 - Fix a double free and use-after-free in SSL.Connection.get_session().
   Returned sessions now hold their own OpenSSL reference, so the session
   and connection can safely be released in either order. Reported by

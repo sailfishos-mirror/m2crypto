@@ -16,7 +16,7 @@ import socket
 from M2Crypto import SSL, httpslib
 
 from urllib.parse import urldefrag, urlparse as url_parse
-from urllib.request import AbstractHTTPHandler
+from urllib.request import AbstractHTTPHandler, HTTPSHandler as StdlibHTTPSHandler
 from urllib.response import addinfourl
 from typing import Optional, Type  # noqa
 
@@ -192,7 +192,9 @@ def build_opener(  # type: ignore [no-redef]
     for HTTP and FTP.
 
     If any of the handlers passed as arguments are subclasses of the
-    default handlers, the default handlers will not be used.
+    default handlers, the default handlers will not be used. An explicit
+    HTTPS handler takes precedence over ssl_context, which configures only
+    the default M2Crypto HTTPS handler.
     """
 
     def isclass(obj):
@@ -224,7 +226,12 @@ def build_opener(  # type: ignore [no-redef]
         opener.add_handler(klass())  # type: ignore[call-arg]
 
     # Add the HTTPS handler with ssl_context
-    if HTTPSHandler not in skip:
+    https_types = (HTTPSHandler, StdlibHTTPSHandler)
+    supplied_https = any(
+        issubclass(h, https_types) if isclass(h) else isinstance(h, https_types)
+        for h in handlers
+    )
+    if not supplied_https:
         opener.add_handler(HTTPSHandler(ssl_context))  # type: ignore[arg-type]
 
     for h in handlers:

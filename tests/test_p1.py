@@ -48,6 +48,25 @@ class TunnelPolicyTests(unittest.TestCase):
         self.assertIsNone(conn._tunnel_host)
 
 
+class CipherStreamPolicyTests(unittest.TestCase):
+    """BIO cipher streams cannot exchange authenticated-encryption tags."""
+
+    def test_aead_rejected(self):
+        for op in (0, 1):
+            output = BIO.MemoryBuffer()
+            cipher = BIO.CipherStream(output)
+            with self.assertRaises(BIO.BIOError):
+                cipher.set_cipher("aes_128_gcm", b"k" * 16, b"i" * 12, op)
+            cipher.close()
+        output = BIO.MemoryBuffer()
+        cipher = BIO.CipherStream(output)
+        cipher.set_cipher("aes_128_cbc", b"k" * 16, b"i" * 16, 1)
+        cipher.write(b"control")
+        cipher.flush()
+        self.assertTrue(output.read())
+        cipher.close()
+
+
 class OpenerPolicyTests(unittest.TestCase):
     """Explicit HTTPS handlers must not be shadowed by a default."""
 

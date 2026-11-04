@@ -249,6 +249,12 @@ int bio_get_flags(BIO *bio) {
 PyObject *bio_set_cipher(BIO *b, EVP_CIPHER *c, PyObject *key, PyObject *iv, int op) {
     Py_buffer kbuf, ibuf;
 
+    if (EVP_CIPHER_flags(c) & EVP_CIPH_FLAG_AEAD_CIPHER) {
+        PyErr_SetString(PyExc_ValueError,
+                        "CipherStream does not support authenticated ciphers");
+        return NULL;
+    }
+
     if (m2_PyObject_GetBuffer(key, &kbuf, PyBUF_SIMPLE) == -1) {
             PyErr_SetString(PyExc_ValueError, "Reading of key from buffer failed.");
             return NULL;

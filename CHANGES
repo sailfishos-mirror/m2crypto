@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- BIO.CipherStream now rejects AEAD ciphers because it has no API to
+  exchange and authenticate their tags. Use EVP.Cipher for AES-GCM.
+
 - HTTPSConnection.set_tunnel() now raises NotImplementedError immediately
   instead of ignoring the tunnel and authenticating the proxy as target.
 

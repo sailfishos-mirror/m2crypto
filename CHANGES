@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- TLS reads now classify zero returns with SSL_get_error(). Fatal alerts
+  and abrupt transport EOF raise; only close_notify is orderly EOF.
+
 - Server accept() and STARTTLS now honour the documented post-connection
   callback, use the accepted peer address, and close rejected connections.
 

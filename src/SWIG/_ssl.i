@@ -852,17 +852,22 @@ PyObject *ssl_read(SSL *ssl, int num, double timeout) {
     }
 
     while (1) {
+        int ssl_err;
         Py_BEGIN_ALLOW_THREADS
+        ERR_clear_error();
         r = SSL_read(ssl, buf, num);
+        ssl_err = SSL_get_error(ssl, r);
         Py_END_ALLOW_THREADS
 
-        if (r >= 0) {
-            // Success or EOF (r=0)
-            break; // Exit the loop
+        if (r > 0) {
+            break;
         } else {
-            // Error case (r < 0)
-            int ssl_err = SSL_get_error(ssl, r);
             switch (ssl_err) {
+                case SSL_ERROR_ZERO_RETURN:
+                    /* Only an authenticated close_notify is orderly EOF. */
+                    Py_INCREF(Py_None);
+                    obj = Py_None;
+                    goto cleanup;
                 /* This should never happen here: documentation for
                  * SSL_get_error(3) claims that "This result code is
                  * returned if and only if ret > 0." */

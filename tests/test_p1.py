@@ -2,6 +2,10 @@
 
 from unittest import mock
 import urllib.request
+import os
+import socket
+import ssl
+import threading
 
 from M2Crypto import BIO, DH, EC, EVP, SSL, X509, ftpslib, httpslib, m2, m2urllib2
 from tests import unittest
@@ -300,6 +304,59 @@ class HandshakePolicyTests(unittest.TestCase):
             setup.assert_called_once()
             state.assert_called_once()
             self.assertTrue(conn.closed)
+
+
+class TLSReadTests(unittest.TestCase):
+    """Authenticated EOF must remain distinct from fatal alerts and truncation."""
+
+    def test_eof_and_corrupt_records(self):
+        for ending in ("clean", "abrupt", "corrupt"):
+            with self.subTest(ending=ending):
+                self._read_ending(ending)
+
+    def _read_ending(self, ending):
+        server_sock, client_sock = socket.socketpair()
+        server_sock.settimeout(3)
+        client_sock.settimeout(3)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.set_ciphers("DEFAULT:@SECLEVEL=0")
+        context.load_cert_chain("tests/x509.pem")
+        errors = []
+
+        def serve():
+            try:
+                with context.wrap_socket(server_sock, server_side=True) as tls:
+                    tls.sendall(b"prefix")
+                    if ending == "clean":
+                        tls.unwrap().close()
+                    else:
+                        fd = tls.detach()
+                        try:
+                            if ending == "corrupt":
+                                os.write(fd, b"\x17\x03\x03\x00\x10" + b"x" * 16)
+                        finally:
+                            os.close(fd)
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        conn = SSL.Connection(SSL.Context(), client_sock)
+        try:
+            conn.setup_ssl()
+            conn.set_connect_state()
+            self.assertEqual(conn.connect_ssl(), 1)
+            self.assertEqual(conn.read(), b"prefix")
+            if ending == "clean":
+                self.assertEqual(conn.read(), b"")
+            else:
+                with self.assertRaises((SSL.SSLError, OSError)):
+                    conn.read()
+        finally:
+            conn.close()
+            thread.join(4)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
 
 
 class OpenerPolicyTests(unittest.TestCase):

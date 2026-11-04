@@ -105,6 +105,27 @@ class GCMPolicyTests(unittest.TestCase):
             dec.final()
 
 
+def _mpi(value):
+    """Encode a positive integer in OpenSSL MPI format."""
+    raw = value.to_bytes((value.bit_length() + 8) // 8, "big")
+    return len(raw).to_bytes(4, "big") + raw
+
+
+class DHPolicyTests(unittest.TestCase):
+    """Parameter-check flags must reach the caller."""
+
+    def test_check_flags(self):
+        self.assertEqual(DH.load_params("tests/dhparams.pem").check_params(), 0)
+        composite = DH.set_params(_mpi(15), _mpi(2))
+        self.assertTrue(composite.check_params() & m2.dh_check_p_not_prime)
+        empty = m2.dh_new()
+        try:
+            with self.assertRaises(DH.DHError):
+                m2.dh_check(empty)
+        finally:
+            m2.dh_free(empty)
+
+
 class OpenerPolicyTests(unittest.TestCase):
     """Explicit HTTPS handlers must not be shadowed by a default."""
 

@@ -85,11 +85,20 @@ DH *dh_generate_parameters(int plen, int g, PyObject *pyfunc) {
     return NULL;
 }
 
-/* Note return value shenanigan. */
 int dh_check(DH *dh) {
-    int err;
+    int err = 0;
+    const BIGNUM *p = NULL, *g = NULL;
 
-    return (DH_check(dh, &err)) ? 0 : err;
+    DH_get0_pqg(dh, &p, NULL, &g);
+    if (p == NULL || g == NULL) {
+        PyErr_SetString(_dh_err, "DH parameters are unset");
+        return -1;
+    }
+    if (DH_check(dh, &err) != 1) {
+        m2_PyErr_Msg(_dh_err);
+        return -1;
+    }
+    return err;
 }
 
 PyObject *dh_compute_key(DH *dh, PyObject *pubkey) {

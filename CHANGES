@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- DH.check_params() now returns OpenSSL validation flags and raises on
+  check failure rather than reporting invalid groups as valid.
+
 - AES-GCM now requires exactly 12 IV bytes instead of silently truncating
   longer nonces. set_iv_len(12) works; other lengths are explicitly rejected.
 

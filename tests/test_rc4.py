@@ -51,6 +51,23 @@ class RC4TestCase(unittest.TestCase):
             m2.rc4_free(key)
 
     @unittest.skipIf(fips_mode, "Can't be run in FIPS mode")
+    def test_update_requires_successful_key_setup(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            with self.assertRaises(ValueError):
+                RC4.RC4(b"")
+            unkeyed = RC4.RC4()
+        with self.assertRaises(ValueError):
+            unkeyed.update(b"data")
+
+        key = m2.rc4_new()
+        try:
+            with self.assertRaises(ValueError):
+                m2.rc4_update(key, b"data")
+        finally:
+            m2.rc4_free(key)
+
+    @unittest.skipIf(fips_mode, "Can't be run in FIPS mode")
     def test_bad(self):
         if fips_mode:
             return

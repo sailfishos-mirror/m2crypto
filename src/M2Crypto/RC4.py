@@ -30,7 +30,7 @@ class RC4(object):
             stacklevel=2,
         )
         self.cipher = m2.rc4_new()
-        if key:
+        if key is not None:
             m2.rc4_set_key(self.cipher, key)
 
     @staticmethod

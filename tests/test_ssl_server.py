@@ -11,6 +11,12 @@ from M2Crypto import Rand, SSL
 from tests import unittest
 
 
+class PongHandler(BaseRequestHandler):
+    def handle(self):
+        self.request.read(4)
+        self.request.write(b"pong")
+
+
 class RejectingSSLServer(SSL.ThreadingSSLServer):
     daemon_threads = True
 
@@ -44,6 +50,28 @@ class SSLServerTestCase(unittest.TestCase):
         self.addCleanup(client.close)
 
         self.assertEqual(client.recv(1), b"")
+
+    def test_silent_client_does_not_block_other_handshakes(self):
+        server = SSL.ThreadingSSLServer(
+            ("127.0.0.1", 0), PongHandler, self.ctx, handshake_timeout=1.0
+        )
+        server.handle_error = lambda *args: None
+        self.addCleanup(server.server_close)
+        serve_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        serve_thread.start()
+        self.addCleanup(serve_thread.join, 5)
+        self.addCleanup(server.shutdown)
+
+        silent = socket.create_connection(server.server_address, timeout=3)
+        self.addCleanup(silent.close)
+
+        raw = socket.create_connection(server.server_address, timeout=3)
+        client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client_ctx.check_hostname = False
+        client_ctx.verify_mode = ssl.CERT_NONE
+        with client_ctx.wrap_socket(raw, server_hostname="localhost") as client:
+            client.sendall(b"ping")
+            self.assertEqual(client.recv(4), b"pong")
 
     def test_close_does_not_wait_after_local_shutdown(self):
         server_sock, client_sock = socket.socketpair()

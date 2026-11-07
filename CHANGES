@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Run TLS server handshakes in request workers with a per-connection
+  timeout so silent clients do not stall the accept loop.
+
 - Treat TLS WANT results according to blocking, timed and nonblocking
   modes; report socket timeouts and EINTR retries instead of EOF or
   silent write failure.

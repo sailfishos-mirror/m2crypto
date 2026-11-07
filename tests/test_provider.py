@@ -27,15 +27,12 @@ class TestProviderErrorMessages(unittest.TestCase):
 
     def assert_uri_secret_is_hidden(self, loader, uri):
         provider = Provider.Provider("default")
-        try:
-            with self.assertRaises(Exception) as cm:
-                loader(provider, uri)
-            exc = cm.exception
-            while exc is not None:
-                self.assertNotIn(self.pin, str(exc))
-                exc = exc.__cause__ or exc.__context__
-        finally:
-            provider._close()
+        with self.assertRaises(Exception) as cm:
+            loader(provider, uri)
+        exc = cm.exception
+        while exc is not None:
+            self.assertNotIn(self.pin, str(exc))
+            exc = exc.__cause__ or exc.__context__
 
     def test_load_key_error_hides_pin(self):
         uri = "pkcs11:object=missing;type=private?pin-value=" + self.pin

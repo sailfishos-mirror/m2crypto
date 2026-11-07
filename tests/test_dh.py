@@ -7,7 +7,7 @@ Copyright (c) 2000 Ng Pheng Siong. All rights reserved."""
 import time
 import threading
 
-from M2Crypto import DH, BIO, Rand
+from M2Crypto import DH, BIO, Rand, SSL, m2
 from tests import unittest
 
 
@@ -22,9 +22,15 @@ class DHTestCase(unittest.TestCase):
         pass
 
     def test_set_params_invalid_mpi(self):
-        for _ in range(10):
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        try:
+            self.assertEqual(m2.ssl_shutdown(conn.ssl), -1)
             with self.assertRaises((DH.DHError, SystemError)):
                 DH.set_params(b"\x00", b"\x00")
+        finally:
+            conn.close()
+            ctx.close()
 
     def test_init_junk(self):
         with self.assertRaises(TypeError):

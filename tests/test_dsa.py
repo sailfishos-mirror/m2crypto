@@ -6,7 +6,7 @@ Copyright (c) 2000 Ng Pheng Siong. All rights reserved."""
 
 import hashlib
 
-from M2Crypto import BIO, DSA, Rand
+from M2Crypto import BIO, DSA, Rand, SSL, m2
 from tests import unittest
 
 
@@ -23,14 +23,27 @@ class DSATestCase(unittest.TestCase):
     def callback(self, *args):
         pass
 
+    @staticmethod
+    def _mpi(value):
+        raw = value.to_bytes((value.bit_length() + 8) // 8, "big")
+        return len(raw).to_bytes(4, "big") + raw
+
     def test_factories_free_keys_after_malformed_mpi(self):
-        for _ in range(10):
+        valid = (self._mpi(23), self._mpi(11), self._mpi(2))
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        try:
+            self.assertEqual(m2.ssl_shutdown(conn.ssl), -1)
+            for index in range(3):
+                values = list(valid)
+                values[index] = b"\x00"
+                with self.assertRaises((DSA.DSAError, SystemError)):
+                    DSA.set_params(*values)
             with self.assertRaises((DSA.DSAError, SystemError)):
-                DSA.set_params(b"\x00", b"\x00", b"\x00")
-            with self.assertRaises((DSA.DSAError, SystemError)):
-                DSA.pub_key_from_params(
-                    b"\x00", b"\x00", b"\x00", b"\x00"
-                )
+                DSA.pub_key_from_params(valid[0], valid[1], valid[2], b"\x00")
+        finally:
+            conn.close()
+            ctx.close()
 
     def test_loadkey_junk(self):
         with self.assertRaises(DSA.DSAError):

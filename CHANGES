@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Clear stale OpenSSL errors before parsing DH and DSA MPI parameters,
+  and preserve the parser's error when malformed input is rejected.
+
 - Free newly allocated DH, DSA and RSA objects when parameter parsing
   fails in their factory functions.
 

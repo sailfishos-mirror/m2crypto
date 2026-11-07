@@ -211,8 +211,9 @@ PyObject *dh_set_pg(DH *dh, PyObject *pval, PyObject* gval) {
 
     /* Try pval as a buffer (MPI format) */
     if (m2_PyObject_GetBufferInt(pval, &pbuf, PyBUF_SIMPLE) != -1) {
+        ERR_clear_error();
         if (!(p = BN_mpi2bn((unsigned char *)pbuf.buf, pbuf.len, NULL))) {
-            PyErr_SetString(_dh_err, ERR_reason_error_string(ERR_get_error()));
+            m2_PyErr_Msg(_dh_err);
             m2_PyBuffer_Release(pval, &pbuf);
             return NULL;
         }

@@ -192,8 +192,9 @@ PyObject *dsa_set_pqg(DSA *dsa, PyObject *pval, PyObject* qval, PyObject* gval) 
 
     /* --- Process P (Prime) --- */
     if (m2_PyObject_GetBufferInt(pval, &pbuf, PyBUF_SIMPLE) != -1) {
+        ERR_clear_error();
         if (!(p = BN_mpi2bn((unsigned char *)pbuf.buf, pbuf.len, NULL))) {
-            PyErr_SetString(_dsa_err, ERR_reason_error_string(ERR_get_error()));
+            m2_PyErr_Msg(_dsa_err);
             m2_PyBuffer_Release(pval, &pbuf);
             return NULL;
         }
@@ -209,8 +210,9 @@ PyObject *dsa_set_pqg(DSA *dsa, PyObject *pval, PyObject* qval, PyObject* gval) 
 
     /* --- Process Q (Subprime) --- */
     if (m2_PyObject_GetBufferInt(qval, &qbuf, PyBUF_SIMPLE) != -1) {
+        ERR_clear_error();
         if (!(q = BN_mpi2bn((unsigned char *)qbuf.buf, qbuf.len, NULL))) {
-            PyErr_SetString(_dsa_err, ERR_reason_error_string(ERR_get_error()));
+            m2_PyErr_Msg(_dsa_err);
             m2_PyBuffer_Release(qval, &qbuf);
             BN_free(p); /* Cleanup previous */
             return NULL;
@@ -228,8 +230,9 @@ PyObject *dsa_set_pqg(DSA *dsa, PyObject *pval, PyObject* qval, PyObject* gval) 
 
     /* --- Process G (Generator) --- */
     if (m2_PyObject_GetBufferInt(gval, &gbuf, PyBUF_SIMPLE) != -1) {
+        ERR_clear_error();
         if (!(g = BN_mpi2bn((unsigned char *)gbuf.buf, gbuf.len, NULL))) {
-            PyErr_SetString(_dsa_err, ERR_reason_error_string(ERR_get_error()));
+            m2_PyErr_Msg(_dsa_err);
             m2_PyBuffer_Release(gval, &gbuf);
             BN_free(p); BN_free(q); /* Cleanup previous */
             return NULL;

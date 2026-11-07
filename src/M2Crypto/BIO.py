@@ -4,6 +4,7 @@ Copyright (c) 1999-2004 Ng Pheng Siong. All rights reserved."""
 
 import io
 import logging
+import os
 from typing import Callable, IO, Iterable, Optional, Union, TYPE_CHECKING
 
 from M2Crypto import m2, types as C
@@ -294,9 +295,20 @@ class File(BIO):
         return super().reset()
 
 
-def openfile(filename: Union[str, bytes], mode: str = "rb") -> File:
+def _private_opener(path: Union[str, bytes], flags: int) -> int:
+    return os.open(path, flags, 0o600)
+
+
+def openfile(
+    filename: Union[str, bytes], mode: str = "rb", private: bool = False
+) -> File:
+    """Open a file and wrap it in a BIO.
+
+    If ``private`` is true, a newly created file has mode 0600. The mode
+    of an existing file is left unchanged.
+    """
     try:
-        f = open(filename, mode)
+        f = open(filename, mode, opener=_private_opener if private else None)
     except IOError as ex:
         raise BIOError(ex.args)
 

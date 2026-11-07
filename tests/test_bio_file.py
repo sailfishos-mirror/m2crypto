@@ -85,6 +85,18 @@ class FileTestCase(unittest.TestCase):
 
         self.assertEqual(data, self.data)
 
+    @unittest.skipUnless(os.name == "posix", "Relies on POSIX file modes")
+    def test_openfile_private(self):
+        os.remove(self.fname)
+        with openfile(self.fname, "wb", private=True) as f:
+            f.write(self.data)
+        self.assertEqual(os.stat(self.fname).st_mode & 0o777, 0o600)
+
+        os.chmod(self.fname, 0o644)
+        with openfile(self.fname, "wb", private=True):
+            pass
+        self.assertEqual(os.stat(self.fname).st_mode & 0o777, 0o644)
+
     def test_closed(self):
         f = openfile(self.fname, "wb")
         f.write(self.data)

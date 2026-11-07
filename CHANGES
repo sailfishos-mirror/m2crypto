@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Create newly saved private-key files with owner-only permissions.
+  Existing files keep their current permissions.
+
 - Honour urllib HTTPS request timeouts during connection setup and TLS
   handshakes instead of allowing a silent server to block indefinitely.
 

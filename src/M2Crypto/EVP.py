@@ -485,7 +485,7 @@ class PKey(object):
                          the key. The default is
                          util.passphrase_callback.
         """
-        with BIO.openfile(file, "wb") as bio:
+        with BIO.openfile(file, "wb", private=True) as bio:
             return self.save_key_bio(bio, cipher, callback)
 
     def save_key_bio(

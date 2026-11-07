@@ -152,7 +152,7 @@ class DSA:
                          to encrypt the private key.
         :return:         1 (true) if successful
         """
-        with BIO.openfile(filename, "wb") as bio:
+        with BIO.openfile(filename, "wb", private=True) as bio:
             ret = self.save_key_bio(bio, cipher, callback)
 
         return ret

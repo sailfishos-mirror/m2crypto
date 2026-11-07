@@ -7,6 +7,7 @@ Copyright (c) 2000 Ng Pheng Siong. All rights reserved."""
 import hashlib
 import logging
 import os
+import tempfile
 
 from M2Crypto import BIO, RSA, Rand, X509, m2
 from tests import unittest
@@ -52,6 +53,14 @@ class RSATestCase(unittest.TestCase):
     def test_loadkey_junk(self):
         with self.assertRaises(RSA.RSAError):
             RSA.load_key(self.errkey)
+
+    @unittest.skipUnless(os.name == "posix", "Relies on POSIX file modes")
+    def test_save_key_creates_private_file(self):
+        rsa = RSA.load_key(self.privkey)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            filename = os.path.join(tmpdir, "private.pem")
+            self.assertEqual(rsa.save_key(filename, cipher=None), 1)
+            self.assertEqual(os.stat(filename).st_mode & 0o077, 0)
 
     def test_loadkey_pp(self):
         rsa = RSA.load_key(self.privkey2, self.pp_callback)

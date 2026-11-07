@@ -129,7 +129,7 @@ class RSA(object):
                          the key.  The default is
                          util.passphrase_callback.
         """
-        with BIO.openfile(file, "wb") as bio:
+        with BIO.openfile(file, "wb", private=True) as bio:
             return self.save_key_bio(bio, cipher, callback)
 
     save_pem = save_key
@@ -162,7 +162,7 @@ class RSA(object):
 
         :param file: Filename to save key to
         """
-        with BIO.openfile(file, "wb") as bio:
+        with BIO.openfile(file, "wb", private=True) as bio:
             return self.save_key_der_bio(bio)
 
     def save_pub_key_bio(self, bio: BIO.BIO) -> int:
@@ -336,6 +336,8 @@ class RSA_pub(RSA):
         Save public key to file.
         """
         return self.save_pub_key(file)
+
+    save_pem = save_key
 
     def save_key_bio(self, bio: BIO.BIO, *args: Any, **kw: Any) -> int:
         """

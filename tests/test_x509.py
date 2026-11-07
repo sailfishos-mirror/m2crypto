@@ -648,6 +648,18 @@ class X509TestCase(unittest.TestCase):
         except SystemError:
             pass
 
+    def test_time_getter_survives_parent_mutation_and_release(self):
+        cert = X509.load_cert("tests/x509.pem")
+        not_before = cert.get_not_before()
+        original = str(not_before)
+        replacement = ASN1.ASN1_TIME()
+        replacement.set_string("20400101000000Z")
+        cert.set_not_before(replacement)
+
+        del cert
+        gc.collect()
+        self.assertEqual(str(not_before), original)
+
     def test_name_and_entry_outlive_parent_certificate(self):
         cert = X509.load_cert("tests/x509.pem")
         name = cert.get_subject()

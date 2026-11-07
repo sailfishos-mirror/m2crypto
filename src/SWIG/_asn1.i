@@ -68,6 +68,8 @@ extern int ASN1_STRING_print(BIO *, ASN1_STRING *);
 extern int ASN1_STRING_print_ex(BIO *, ASN1_STRING *, unsigned long);
 
 %rename(asn1_time_new) ASN1_TIME_new;
+%rename(asn1_time_dup) ASN1_TIME_dup;
+extern ASN1_TIME *ASN1_TIME_dup(const ASN1_TIME *);
 extern ASN1_TIME *ASN1_TIME_new( void );
 %rename(asn1_time_free) ASN1_TIME_free;
 extern void ASN1_TIME_free(ASN1_TIME *);

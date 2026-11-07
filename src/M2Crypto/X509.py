@@ -636,6 +636,15 @@ def _x509_name_copy(name_ptr: Optional[C.X509_NAME]) -> X509_Name:
     return X509_Name(name_copy, _pyfree=1)
 
 
+def _asn1_time_copy(time_ptr: Optional[C.ASN1_Time]) -> ASN1.ASN1_TIME:
+    if time_ptr is None:
+        raise X509Error("certificate time is unavailable")
+    time_copy = m2.asn1_time_dup(time_ptr)
+    if time_copy is None:
+        raise X509Error(Err.get_error())
+    return ASN1.ASN1_TIME(time_copy, _pyfree=1)
+
+
 class X509(object):
     """
     X.509 Certificate
@@ -748,16 +757,12 @@ class X509(object):
             return m2.x509_set_not_after(self.x509, asn1_time.asn1_time)
 
     def get_not_before(self) -> ASN1.ASN1_TIME:
-        time_ptr = m2.x509_get_not_before(self.x509)
-        time = ASN1.ASN1_TIME(time_ptr, _pyfree=0)
-        time.owner = self
-        return time
+        """Return an independent copy of the certificate's notBefore time."""
+        return _asn1_time_copy(m2.x509_get_not_before(self.x509))
 
     def get_not_after(self) -> ASN1.ASN1_TIME:
-        time_ptr = m2.x509_get_not_after(self.x509)
-        time = ASN1.ASN1_TIME(time_ptr, _pyfree=0)
-        time.owner = self
-        return time
+        """Return an independent copy of the certificate's notAfter time."""
+        return _asn1_time_copy(m2.x509_get_not_after(self.x509))
 
     def get_serial_number(self) -> int:
         asn1_int = m2.x509_get_serial_number(self.x509)
@@ -1783,7 +1788,8 @@ class CRL(object):
         @rtype: ASN1.ASN1_TIME
         @return: Time value of the last update
         """
-        return ASN1.ASN1_TIME(m2.x509_CRL_get_lastUpdate(self.crl))
+        time_ptr = m2.x509_CRL_get_lastUpdate(self.crl)
+        return _asn1_time_copy(time_ptr) if time_ptr is not None else ASN1.ASN1_TIME()
 
     def get_nextUpdate(self):
         """
@@ -1792,7 +1798,8 @@ class CRL(object):
         @rtype: ASN1.ASN1_TIME
         @return: Time value of the next update
         """
-        return ASN1.ASN1_TIME(m2.x509_CRL_get_nextUpdate(self.crl))
+        time_ptr = m2.x509_CRL_get_nextUpdate(self.crl)
+        return _asn1_time_copy(time_ptr) if time_ptr is not None else ASN1.ASN1_TIME()
 
     def _ptr(self):
         return self.crl

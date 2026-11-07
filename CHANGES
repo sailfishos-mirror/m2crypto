@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Return owned copies from X509 certificate and CRL time getters so
+  later setters or parent destruction cannot invalidate existing values.
+
 - Return detached copies from certificate, request and CRL name getters,
   and keep name-entry parents alive while entries are used.
 

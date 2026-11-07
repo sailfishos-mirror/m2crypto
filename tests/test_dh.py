@@ -64,26 +64,52 @@ class DHTestCase(unittest.TestCase):
         peer.append(0)
 
     def test_check_params_releases_gil(self):
+        """Observe Python progress during a sufficiently slow native check."""
         p = 2**2203 - 1
         raw_p = p.to_bytes((p.bit_length() + 8) // 8, "big")
         mpi_p = len(raw_p).to_bytes(4, "big") + raw_p
         mpi_g = b"\x00\x00\x00\x01\x02"
         dh = DH.set_params(mpi_p, mpi_g)
+        ready = threading.Event()
+        start = threading.Event()
+        entered = threading.Event()
+        done = threading.Event()
         results = []
-        checker = threading.Thread(
-            target=lambda: results.append(dh.check_params()), daemon=True
-        )
-        checker.start()
+        errors = []
+        durations = []
 
-        ticks = 0
-        deadline = time.monotonic() + 30
-        while checker.is_alive() and time.monotonic() < deadline:
-            time.sleep(0.01)
-            ticks += 1
-        checker.join()
-        self.assertFalse(checker.is_alive(), "DH_check exceeded 30 seconds")
-        self.assertGreater(ticks, 0, "DH_check held the GIL")
-        self.assertEqual(len(results), 1)
+        def check():
+            ready.set()
+            if not start.wait(5):
+                return
+            started = time.monotonic()
+            entered.set()
+            try:
+                results.append(dh.check_params())
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                durations.append(time.monotonic() - started)
+                done.set()
+
+        checker = threading.Thread(target=check, daemon=True)
+        checker.start()
+        try:
+            self.assertTrue(ready.wait(5), "DH checker failed to start")
+            # Thread.start() can return after the native call has finished,
+            # particularly under Valgrind. Start only once we can observe it.
+            start.set()
+            self.assertTrue(entered.wait(5), "DH checker failed to enter")
+            observed_progress = not done.is_set()
+            self.assertTrue(done.wait(30), "DH_check exceeded 30 seconds")
+            self.assertEqual(errors, [])
+            self.assertEqual(len(results), 1)
+            if not observed_progress and durations[0] < 0.1:
+                self.skipTest("DH_check finished too quickly to observe GIL release")
+            self.assertTrue(observed_progress, "DH_check held the GIL")
+        finally:
+            start.set()
+            checker.join(1)
 
     def test_compute_key(self):
         a = DH.load_params("tests/dhparams.pem")

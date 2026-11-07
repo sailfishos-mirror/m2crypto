@@ -102,6 +102,10 @@ made by `setup.py build`. After editing `src/M2Crypto/*.py`, run
 `python3 setup.py build` again (not just `build_ext`), or the tests
 silently exercise the old Python code.
 
+GIL-release timing tests need a start gate: under Valgrind, Thread.start()
+can return after the native operation has already finished. If a dependency
+rejects the input immediately, that run cannot establish GIL-release behaviour.
+
 Locally cached scanner container images can contain an older source revision
 than the checkout. Rebuild the extension from the intended source before using
 them for verification; the image name alone does not establish provenance.

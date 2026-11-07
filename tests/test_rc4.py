@@ -6,7 +6,7 @@ Copyright (c) 2009 Heikki Toivonen. All rights reserved."""
 
 import warnings
 
-from M2Crypto import RC4, Rand
+from M2Crypto import RC4, Rand, m2
 from binascii import hexlify
 
 from tests import unittest
@@ -40,6 +40,15 @@ class RC4TestCase(unittest.TestCase):
                 self.assertEqual(hexlify(rc4.update(plaintext)).upper(), ciphertext)
 
             self.assertEqual(rc4.final(), "")
+
+    @unittest.skipIf(fips_mode, "Can't be run in FIPS mode")
+    def test_empty_key_rejected_by_native_setter(self):
+        key = m2.rc4_new()
+        try:
+            with self.assertRaises(ValueError):
+                m2.rc4_set_key(key, b"")
+        finally:
+            m2.rc4_free(key)
 
     @unittest.skipIf(fips_mode, "Can't be run in FIPS mode")
     def test_bad(self):

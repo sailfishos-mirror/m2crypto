@@ -1,6 +1,8 @@
 Unreleased
 ----------
 
+- Reject empty RC4 keys in the native setter before calling RC4_set_key.
+
 - Initialise all X509V3_CTX fields before parsing extension values so
   context-dependent extensions fail cleanly instead of dereferencing
   uninitialised pointers.

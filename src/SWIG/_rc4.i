@@ -35,6 +35,11 @@ PyObject *rc4_set_key(RC4_KEY *key, PyObject *value) {
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
         return NULL;
 
+    if (vbuf.len == 0) {
+        PyErr_SetString(PyExc_ValueError, "RC4 key must not be empty");
+        m2_PyBuffer_Release(value, &vbuf);
+        return NULL;
+    }
     RC4_set_key(key, vbuf.len, vbuf.buf);
     m2_PyBuffer_Release(value, &vbuf);
     Py_RETURN_NONE;

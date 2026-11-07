@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Bound SSL.Connection.recv_into() work to one TLS record and leave
+  unused memoryview bytes untouched instead of zero-filling them.
+
 - Release temporary Python objects while enumerating built-in EC curves,
   preventing a reference leak on each call.
 

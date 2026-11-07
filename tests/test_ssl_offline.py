@@ -5,6 +5,8 @@ Copyright (C) 2006 Open Source Applications Foundation. All Rights Reserved.
 Copyright (C) 2009-2010 Heikki Toivonen. All Rights Reserved.
 """
 
+from unittest.mock import patch
+
 from M2Crypto import Rand, SSL, X509, m2
 from tests import unittest
 
@@ -79,6 +81,24 @@ class ContextTestCase(unittest.TestCase):
 
 
 class ConnectionTestCase(unittest.TestCase):
+    def test_recv_into_work_is_bounded_by_record(self):
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        try:
+            buff = bytearray(b"x" * 20000)
+            with patch.object(m2, "ssl_read", return_value=b"abc") as ssl_read:
+                self.assertEqual(conn.recv_into(memoryview(buff)), 3)
+            self.assertEqual(buff, b"abc" + b"x" * 19997)
+            self.assertEqual(ssl_read.call_args[0][1], 16384)
+
+            buff = bytearray(20000)
+            with patch.object(m2, "ssl_read", return_value=b"abc"):
+                self.assertEqual(conn.recv_into(buff), 3)
+            self.assertEqual(buff, b"abc")
+        finally:
+            conn.close()
+            ctx.close()
+
     def test_set_client_CA_list_from_context(self):
         """Each Connection must get its own copy of the Context's CA list.
 

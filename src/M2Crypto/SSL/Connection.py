@@ -35,6 +35,8 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
+_MAX_TLS_RECORD = 16384
+
 
 def _serverPostConnectionCheck(*args, **kw) -> int:
     return 1
@@ -415,9 +417,9 @@ class Connection:
         0), receive up to the size available in the given buffer.
 
         If buff is bytearray, it will have after return length of the
-        actually returned number of bytes. If buff is memoryview, then
-        the size of buff won't change (it cannot), but all bytes after
-        the number of returned bytes will be NULL.
+        actually returned number of bytes. If buff is memoryview, its
+        size won't change and bytes after the received data are left
+        untouched, as with socket.recv_into().
 
         :param buffer: a buffer for the received bytes
         :param nbytes: maximum number of bytes to read
@@ -430,8 +432,9 @@ class Connection:
         if n <= 0:
             raise ValueError("recv_into: size of buffer must be > 0")
 
-        # buff_bytes are actual bytes returned
-        buff_bytes = m2.ssl_read(self.ssl, n, self._timeout)
+        # SSL_read() returns at most one TLS record, so cap the size of
+        # its temporary allocation regardless of the caller's buffer.
+        buff_bytes = m2.ssl_read(self.ssl, min(n, _MAX_TLS_RECORD), self._timeout)
         if buff_bytes is None:
             return 0
         buflen = len(buff_bytes)
@@ -439,7 +442,6 @@ class Connection:
         # memoryview type has been added in 2.7
         if isinstance(buff, memoryview):
             buff[:buflen] = buff_bytes
-            buff[buflen:] = b"\x00" * (len(buff) - buflen)
         else:
             buff[:] = buff_bytes
 

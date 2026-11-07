@@ -768,6 +768,28 @@ class MiscSSLClientTestCase(BaseSSLClientTestCase):
             self.stop_server(pid)
         self.assertIn(self.test_output, data)
 
+    def test_cipher_stack_lifetime(self):
+        # OpenSSL frees the underlying STACK_OF(SSL_CIPHER) when the
+        # cipher list is replaced and when the connection is freed; the
+        # Cipher_Stack must stay usable after both.
+        s = SSL.Connection(SSL.Context())
+        s.set_cipher_list("HIGH")
+        cipher_stack = s.get_ciphers()
+        names = [cipher.name() for cipher in cipher_stack]
+        self.assertGreater(len(names), 1)
+
+        s.set_cipher_list("ECDHE-RSA-AES128-GCM-SHA256")
+        self.assertEqual([c.name() for c in cipher_stack], names)
+
+        cipher_stack = s.get_ciphers()
+        names = [cipher.name() for cipher in cipher_stack]
+        s.close()
+        del s
+        self.assertEqual(len(cipher_stack), len(names))
+        self.assertEqual([c.name() for c in cipher_stack], names)
+        with self.assertRaises(IndexError):
+            cipher_stack[len(names)]
+
     def verify_cb_new(self, ok, store):
         return verify_cb_new_function(ok, store)
 

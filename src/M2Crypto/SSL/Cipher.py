@@ -5,7 +5,7 @@ Copyright (c) 1999-2003 Ng Pheng Siong. All rights reserved."""
 __all__ = ["Cipher", "Cipher_Stack"]
 
 from M2Crypto import m2, types as C
-from typing import Iterable  # noqa
+from typing import Iterator, List  # noqa
 
 
 class Cipher(object):
@@ -31,23 +31,27 @@ class Cipher(object):
 
 
 class Cipher_Stack(object):
-    stack: C.STACK_OF_SSL_CIPHER
+    pystack: List[Cipher]
 
     def __init__(self, stack: C.STACK_OF_SSL_CIPHER, _pyfree: int = 0) -> None:
         """
         :param stack: binary of the C-type STACK_OF(SSL_CIPHER)
         """
-        self.stack = stack
+        # The stack is owned by the SSL or SSL_CTX object, which frees it
+        # when it is itself freed or given a new cipher list, so don't
+        # hold on to it. The SSL_CIPHER elements are static in OpenSSL.
+        self.pystack = [
+            Cipher(m2.sk_ssl_cipher_value(stack, i))
+            for i in range(m2.sk_ssl_cipher_num(stack))
+        ]
 
     def __len__(self) -> int:
-        return m2.sk_ssl_cipher_num(self.stack)
+        return len(self.pystack)
 
     def __getitem__(self, idx: int) -> Cipher:
-        if not 0 <= idx < m2.sk_ssl_cipher_num(self.stack):
+        if not 0 <= idx < len(self.pystack):
             raise IndexError("index out of range")
-        v = m2.sk_ssl_cipher_value(self.stack, idx)
-        return Cipher(v)
+        return self.pystack[idx]
 
-    def __iter__(self) -> Iterable:
-        for i in range(m2.sk_ssl_cipher_num(self.stack)):
-            yield self[i]
+    def __iter__(self) -> Iterator[Cipher]:
+        return iter(self.pystack)

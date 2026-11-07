@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Return SSL cipher-list snapshots instead of wrappers around OpenSSL's
+  connection-owned cipher stack.
+
 - Give SSL.Connection its own BIO references so BIO wrappers remain
   independently owned and usable after the connection is released.
 

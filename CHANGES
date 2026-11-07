@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Release temporary Python objects while enumerating built-in EC curves,
+  preventing a reference leak on each call.
+
 - Provider load errors no longer include the supplied URI, which may
   contain PINs or other credentials.
 

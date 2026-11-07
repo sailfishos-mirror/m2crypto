@@ -20,6 +20,7 @@ Copyright (c) 2006 Larry Bugbee. All rights reserved.
 """
 
 import logging
+import sys
 
 from M2Crypto import EC, Rand, m2  # noqa
 from tests import unittest
@@ -156,6 +157,14 @@ class ECCurveTests(unittest.TestCase):
         curves = EC.get_builtin_curves()
         self.assertNotEqual(curves, [])
         self.assertIsNotNone(curves)
+
+    @unittest.skipUnless(hasattr(sys, "getallocatedblocks"), "CPython only")
+    def test_ec_get_builtin_curves_does_not_leak(self):
+        curves = EC.get_builtin_curves()
+        before = sys.getallocatedblocks()
+        for _ in range(100):
+            EC.get_builtin_curves()
+        self.assertLess(sys.getallocatedblocks() - before, 3 * len(curves))
 
 
 def suite():

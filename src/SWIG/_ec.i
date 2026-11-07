@@ -138,30 +138,29 @@ PyObject *ec_get_builtin_curves(void) {
   ret_curves = (Py_ssize_t)EC_get_builtin_curves(curves, num_curves);
 
   if (!(ret_tuple = PyTuple_New(ret_curves))) {
+      PyMem_Free(curves);
       PyErr_SetString(PyExc_MemoryError, "ec_get_builtin_curves");
       return NULL;
   }
 
   for (i = 0; i < ret_curves; i++) {
-    if (!(ret_dict = PyDict_New())) {
-        PyErr_SetString(PyExc_MemoryError, "ec_get_builtin_curves");
-        return NULL;
-    }
-
     comment = curves[i].comment;
     sname = OBJ_nid2sn(curves[i].nid);
     if (sname == NULL)
         sname = "";
 
-    PyDict_SetItemString(ret_dict, "NID",
-                         PyLong_FromLong((long)curves[i].nid));
-    PyDict_SetItemString(ret_dict, "sname",
-                         PyUnicode_FromString(sname));
-    PyDict_SetItemString(ret_dict, "comment",
-                         PyUnicode_FromString(comment));
+    /* Py_BuildValue() transfers ownership of these values to the dict. */
+    ret_dict = Py_BuildValue("{s:l,s:s,s:s}",
+                             "NID", (long)curves[i].nid,
+                             "sname", sname,
+                             "comment", comment);
+    if (ret_dict == NULL) {
+        PyMem_Free(curves);
+        Py_DECREF(ret_tuple);
+        return NULL;
+    }
 
     PyTuple_SET_ITEM(ret_tuple, i, ret_dict);
-
   }
 
   PyMem_Free(curves);

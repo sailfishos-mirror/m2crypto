@@ -52,6 +52,11 @@ class Context(object):
         weak_crypto: Optional[int] = None,
         post_connection_check: Optional[Callable] = None,
     ) -> None:
+        """Create a new SSL context.
+
+        ``weak_crypto=True`` enables legacy protocols. The default and
+        other false values disable them.
+        """
         proto = getattr(m2, protocol + "_method", None)
         if proto is None:
             # default is 'sslv23' for older versions of OpenSSL
@@ -66,11 +71,12 @@ class Context(object):
         self.post_connection_check = post_connection_check
         ctxmap()[id(self.ctx)] = self
         m2.ssl_ctx_set_cache_size(self.ctx, 128)
-        if weak_crypto is None and protocol in ("sslv23", "tls"):
+        if not weak_crypto and protocol in ("sslv23", "tls"):
             # SSLv2, SSLv3, TLS 1.0 and TLS 1.1 are all considered
             # insecure and are disabled by default. Callers that need
             # to interoperate with a legacy peer must pass weak_crypto=1
-            # when constructing the context.
+            # when constructing the context. False values are not an
+            # opt-in to legacy protocols.
             self.set_options(
                 m2.SSL_OP_ALL
                 | m2.SSL_OP_NO_SSLv2

@@ -68,6 +68,15 @@ class ContextTestCase(unittest.TestCase):
         self.assertFalse(opts & m2.SSL_OP_NO_TLSv1)
         self.assertFalse(opts & m2.SSL_OP_NO_TLSv1_1)
 
+    def test_false_weak_crypto_disables_legacy_protocols(self):
+        """False values do not opt in to legacy protocols."""
+        default_opts = SSL.Context().set_options(0)
+        for weak_crypto in (None, 0, False):
+            opts = SSL.Context(weak_crypto=weak_crypto).set_options(0)
+            self.assertEqual(opts, default_opts)
+            self.assertTrue(opts & m2.SSL_OP_NO_TLSv1)
+            self.assertTrue(opts & m2.SSL_OP_NO_TLSv1_1)
+
 
 class ConnectionTestCase(unittest.TestCase):
     def test_set_client_CA_list_from_context(self):

@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Treat ``weak_crypto=False`` and ``weak_crypto=0`` like the default,
+  disabling legacy protocols. Pass ``weak_crypto=1`` to enable them.
+
 - Verification callbacks are now isolated per SSL context and X509 store,
   with managed lifetimes and GC-visible high-level callback ownership.
 

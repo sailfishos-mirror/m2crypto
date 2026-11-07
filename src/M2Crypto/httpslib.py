@@ -269,21 +269,30 @@ class ProxyHTTPSConnection(HTTPSConnection):
         if self.sock is not None:
             return
 
-        HTTPConnection.connect(self)
-        assert self.sock is not None
+        try:
+            HTTPConnection.connect(self)
+            assert self.sock is not None
 
-        # send proxy CONNECT request
-        self.sock.sendall(self._get_connect_msg())
-        response = HTTPResponse(self.sock)
-        response.begin()
+            # send proxy CONNECT request
+            self.sock.sendall(self._get_connect_msg())
+            response = HTTPResponse(self.sock)
+            response.begin()
 
-        code = response.status
-        if code != 200:
-            # proxy returned and error, abort connection, and raise exception
-            self.close()
-            raise socket.error("Proxy connection failed: %d" % code)
+            code = response.status
+            if code != 200:
+                # proxy returned and error, abort connection, and raise exception
+                raise socket.error("Proxy connection failed: %d" % code)
 
-        self._start_ssl()
+            self._start_ssl()
+        except BaseException:
+            # self.close() is a no-op (see HTTPSConnection.close), so drop
+            # the socket ourselves. A plain socket left in self.sock would
+            # pass the check above and the one in HTTPConnection.send(),
+            # and the request would go to the proxy in cleartext.
+            sock, self.sock = self.sock, None  # type: ignore[assignment]
+            if sock is not None:
+                sock.close()
+            raise
 
     def _get_connect_msg(self) -> bytes:
         """Return an HTTP CONNECT request to send to the proxy."""

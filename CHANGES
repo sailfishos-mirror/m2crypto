@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Tear down proxy sockets after failed CONNECT or TLS setup so retries
+  cannot reuse the plaintext connection.
+
 - Release the Python GIL while OpenSSL validates Diffie-Hellman
   parameters, so large groups do not block unrelated Python threads.
 

@@ -367,6 +367,46 @@ class ProxyHTTPSConnectionTestCase(unittest.TestCase):
             % http_connect_call_count[0],
         )
 
+    def test_proxy_failed_connect_drops_socket(self):
+        """Test that a failed connect() doesn't leave the plain socket behind.
+
+        If the proxy refuses the CONNECT, the socket must be closed and
+        self.sock reset to None. Otherwise the next connect() returns as
+        if the tunnel was established and the request is sent to the
+        proxy in cleartext.
+        """
+        from unittest.mock import patch, MagicMock
+
+        conn = httpslib.ProxyHTTPSConnection(
+            "proxy.example.com", 8080, ssl_context=self.ctx
+        )
+        conn._real_host = "target.example.com"
+        conn._real_port = 443
+
+        mock_socks = []
+
+        def mock_http_connect(self_inner):
+            mock_sock = MagicMock()
+            mock_fp = MagicMock()
+            mock_fp.readline.side_effect = [
+                b"HTTP/1.1 503 Service Unavailable\r\n",
+                b"Content-Length: 0\r\n",
+                b"\r\n",
+            ]
+            mock_sock.makefile.return_value = mock_fp
+            mock_socks.append(mock_sock)
+            self_inner.sock = mock_sock
+
+        with patch.object(http.client.HTTPConnection, "connect", mock_http_connect):
+            # Every connect() must send a fresh CONNECT on a new socket
+            # and raise; none may return on the leftover plain socket.
+            for attempt in (1, 2):
+                with self.assertRaises(socket.error):
+                    conn.connect()
+                self.assertIsNone(conn.sock)
+                self.assertEqual(len(mock_socks), attempt)
+                mock_socks[-1].close.assert_called_once_with()
+
 
 @unittest.skipIf(sys.platform == "win32", "Test doesn't work on Windows")
 class HttpslibSSLSNIClientTestCase(BaseSSLClientTestCase):

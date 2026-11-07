@@ -87,6 +87,7 @@ DH *dh_generate_parameters(int plen, int g, PyObject *pyfunc) {
 
 int dh_check(DH *dh) {
     int err = 0;
+    int ret;
     const BIGNUM *p = NULL, *g = NULL;
 
     DH_get0_pqg(dh, &p, NULL, &g);
@@ -94,7 +95,10 @@ int dh_check(DH *dh) {
         PyErr_SetString(_dh_err, "DH parameters are unset");
         return -1;
     }
-    if (DH_check(dh, &err) != 1) {
+    Py_BEGIN_ALLOW_THREADS
+    ret = DH_check(dh, &err);
+    Py_END_ALLOW_THREADS
+    if (ret != 1) {
         m2_PyErr_Msg(_dh_err);
         return -1;
     }

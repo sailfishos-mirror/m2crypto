@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Release the Python GIL while OpenSSL validates Diffie-Hellman
+  parameters, so large groups do not block unrelated Python threads.
+
 - Reject invalid AES key and block lengths before calling fixed-size
   OpenSSL AES primitives.
 

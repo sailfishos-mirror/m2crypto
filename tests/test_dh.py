@@ -4,6 +4,9 @@
 
 Copyright (c) 2000 Ng Pheng Siong. All rights reserved."""
 
+import time
+import threading
+
 from M2Crypto import DH, BIO, Rand
 from tests import unittest
 
@@ -41,6 +44,28 @@ class DHTestCase(unittest.TestCase):
     def test_load_params(self):
         a = DH.load_params("tests/dhparams.pem")
         self.assertEqual(a.check_params(), 0)
+
+    def test_check_params_releases_gil(self):
+        p = 2**2203 - 1
+        raw_p = p.to_bytes((p.bit_length() + 8) // 8, "big")
+        mpi_p = len(raw_p).to_bytes(4, "big") + raw_p
+        mpi_g = b"\x00\x00\x00\x01\x02"
+        dh = DH.set_params(mpi_p, mpi_g)
+        results = []
+        checker = threading.Thread(
+            target=lambda: results.append(dh.check_params()), daemon=True
+        )
+        checker.start()
+
+        ticks = 0
+        deadline = time.monotonic() + 30
+        while checker.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+            ticks += 1
+        checker.join()
+        self.assertFalse(checker.is_alive(), "DH_check exceeded 30 seconds")
+        self.assertGreater(ticks, 0, "DH_check held the GIL")
+        self.assertEqual(len(results), 1)
 
     def test_compute_key(self):
         a = DH.load_params("tests/dhparams.pem")

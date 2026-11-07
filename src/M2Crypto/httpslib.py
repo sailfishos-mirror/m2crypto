@@ -5,6 +5,7 @@ import warnings
 Copyright (c) 1999-2004 Ng Pheng Siong. All rights reserved."""
 
 import base64
+import re
 import socket
 
 from M2Crypto import SSL
@@ -14,6 +15,9 @@ from http.client import *  # noqa
 # This is not imported with just '*'
 from http.client import HTTPS_PORT
 from typing import Any, Callable, Dict, Optional, Type, Union
+
+_illegal_host_re = re.compile(r"[\x00-\x20\x7f]")
+_illegal_header_value_re = re.compile(r"[\r\n]")
 
 
 class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
@@ -224,6 +228,9 @@ class ProxyHTTPSConnection(HTTPSConnection):
             except KeyError:
                 raise ValueError("unknown protocol for: %s" % url_str)
 
+        if not host or _illegal_host_re.search(host):
+            raise ValueError("Invalid proxy tunnel target host: %r" % host)
+
         self._real_host = host
         self._real_port = port
         # Set _tunnel_host to indicate we're using a proxy
@@ -246,6 +253,12 @@ class ProxyHTTPSConnection(HTTPSConnection):
         value = " ".join(str_values)
 
         header_str = header.decode("latin-1") if isinstance(header, bytes) else header
+
+        if header_str.lower() in (
+            self._UA_HEADER.lower(),
+            self._AUTH_HEADER.lower(),
+        ) and _illegal_header_value_re.search(value):
+            raise ValueError("Invalid header value %r" % value)
 
         # Store the auth header if passed in.
         if header_str.lower() == self._UA_HEADER.lower():

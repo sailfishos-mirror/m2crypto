@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Reject line breaks in proxy CONNECT headers and invalid tunnel target
+  hosts before writing the request.
+
 - Tear down proxy sockets after failed CONNECT or TLS setup so retries
   cannot reuse the plaintext connection.
 

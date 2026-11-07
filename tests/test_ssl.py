@@ -407,6 +407,35 @@ class ProxyHTTPSConnectionTestCase(unittest.TestCase):
                 self.assertEqual(len(mock_socks), attempt)
                 mock_socks[-1].close.assert_called_once_with()
 
+    def test_proxy_special_headers_reject_line_breaks(self):
+        for header in ("User-Agent", b"user-agent", "Proxy-Authorization"):
+            for value in (
+                "agent\r\nX-Injected: yes",
+                b"agent\nX-Injected: yes",
+                "agent\rvalue",
+            ):
+                conn = httpslib.ProxyHTTPSConnection(
+                    "proxy.example.com", 8080, ssl_context=self.ctx
+                )
+                conn.putrequest("GET", "https://target.example.com/")
+                with self.assertRaises(ValueError):
+                    conn.putheader(header, value)
+                with self.assertRaises(ValueError):
+                    conn.putheader(header, "safe", value)
+
+    def test_proxy_putrequest_rejects_invalid_target_host(self):
+        conn = httpslib.ProxyHTTPSConnection(
+            "proxy.example.com", 8080, ssl_context=self.ctx
+        )
+        for url in (
+            "https://:443/",
+            "https://internal:22 evil/",
+            "https://a\x00b/",
+            "https://a\x7fb/",
+        ):
+            with self.assertRaises(ValueError):
+                conn.putrequest("GET", url)
+
 
 @unittest.skipIf(sys.platform == "win32", "Test doesn't work on Windows")
 class HttpslibSSLSNIClientTestCase(BaseSSLClientTestCase):

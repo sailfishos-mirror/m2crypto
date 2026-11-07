@@ -411,19 +411,18 @@ class PKey(object):
 
         :param rsa: M2Crypto.RSA.RSA object to be assigned to self.
 
-        :param capture: If true (default), this PKey object will own the RSA
-                        object, meaning that once the PKey object gets
-                        deleted it is no longer safe to use the RSA object.
+        :param capture: Ignored, kept for backward compatibility. The PKey
+                        always takes its own reference to the RSA key, so
+                        the RSA object stays valid after the PKey is
+                        deleted and may be assigned to any number of PKeys.
 
         :return: Return 1 for success and 0 for failure.
         """
-        if capture:
-            ret = m2.pkey_assign_rsa(self.pkey, rsa.rsa)
-            if ret:
-                rsa._pyfree = 0
-        else:
-            ret = m2.pkey_set1_rsa(self.pkey, rsa.rsa)
-        return ret
+        # EVP_PKEY_assign_RSA() would move the single reference owned by
+        # the RSA wrapper into the EVP_PKEY; a second assignment of the
+        # same object would then hand out a reference it no longer has
+        # (double free).  EVP_PKEY_set1_RSA() takes a reference of its own.
+        return m2.pkey_set1_rsa(self.pkey, rsa.rsa)
 
     def get_rsa(self) -> RSA.RSA_pub:
         """
@@ -443,19 +442,15 @@ class PKey(object):
 
         :param ec: M2Crypto.EC.EC object to be assigned to self.
 
-        :param capture: If true (default), this PKey object will own the EC
-                        object, meaning that once the PKey object gets
-                        deleted it is no longer safe to use the EC object.
+        :param capture: Ignored, kept for backward compatibility. The PKey
+                        always takes its own reference to the EC key, so
+                        the EC object stays valid after the PKey is
+                        deleted and may be assigned to any number of PKeys.
 
         :return: Return 1 for success and 0 for failure.
         """
-        if capture:
-            ret = m2.pkey_assign_ec(self.pkey, ec.ec)
-            if ret:
-                ec._pyfree = 0
-        else:
-            ret = m2.pkey_set1_ec(self.pkey, ec.ec)
-        return ret
+        # See assign_rsa(): never move the wrapper's reference.
+        return m2.pkey_set1_ec(self.pkey, ec.ec)
 
     def get_ec(self) -> "EC.EC_pub":
         """

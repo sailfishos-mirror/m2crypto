@@ -76,12 +76,44 @@ class EVPTestCase(unittest.TestCase):
     def _assign_rsa(self):
         rsa = RSA.gen_key(1024, 3, callback=self._gen_callback)
         pkey = EVP.PKey()
-        pkey.assign_rsa(rsa, capture=0)  # capture=1 should cause crash
+        pkey.assign_rsa(rsa)
         return rsa
 
     def test_assign(self):
         rsa = self._assign_rsa()
         rsa.check_key()
+
+    def test_assign_rsa_repeatedly(self):
+        rsa = RSA.gen_key(1024, 3, callback=self._gen_callback)
+        signer = EVP.PKey()
+        self.assertEqual(signer.assign_rsa(rsa), 1)
+        self.assertEqual(signer.assign_rsa(rsa), 1)
+        checker = EVP.PKey()
+        self.assertEqual(checker.assign_rsa(rsa), 1)
+
+        signer.sign_init()
+        signer.sign_update(b"message")
+        signature = signer.sign_final()
+        del signer
+
+        checker.verify_init()
+        checker.verify_update(b"message")
+        self.assertEqual(checker.verify_final(signature), 1)
+        del checker
+        rsa.check_key()
+
+    def test_assign_ec_repeatedly(self):
+        ec = EC.gen_params(m2.NID_secp521r1)
+        ec.gen_key()
+        pkey = EVP.PKey()
+        self.assertEqual(pkey.assign_ec(ec), 1)
+        self.assertEqual(pkey.assign_ec(ec), 1)
+        pkey2 = EVP.PKey()
+        self.assertEqual(pkey2.assign_ec(ec), 1)
+        del pkey
+        der_blob = pkey2.as_der()
+        del pkey2
+        self.assertEqual(ec.pub().get_der(), der_blob)
 
     def test_pem(self):
         rsa = RSA.gen_key(1024, 3, callback=self._gen_callback)
@@ -531,9 +563,7 @@ class EVPTestCase(unittest.TestCase):
             signature = base64.b64decode(response["sign"])
             data = response["data"]
             verify_evp = EVP.PKey()
-            # capture parameter on the following line is required by
-            # the documentation
-            verify_evp.assign_rsa(SIGN_PUBLIC, capture=False)
+            verify_evp.assign_rsa(SIGN_PUBLIC)
             verify_evp.verify_init()
             verify_evp.verify_update(data)
             # m2.verify_final(self.ctx, sign, self.pkey)

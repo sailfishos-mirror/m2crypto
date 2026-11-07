@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- EVP.PKey.assign_rsa() and assign_ec() now take independent key
+  references; the legacy capture argument is retained but ignored.
+
 - Refuse encrypted PEM headers in readers for certificates, requests,
   CRLs, public keys, parameters, PKCS7 objects and SSL sessions without
   prompting for a passphrase.

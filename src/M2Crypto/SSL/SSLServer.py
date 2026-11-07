@@ -55,6 +55,10 @@ class SSLServer(TCPServer):
         except SSLError:
             self.handle_error(request, client_address)
 
+    def shutdown_request(self, request: Connection) -> None:  # type: ignore[override]
+        """Close rejected connections without TCPServer's socket shutdown."""
+        self.close_request(request)  # type: ignore[arg-type]
+
     def handle_error(  # type: ignore[override]
         self,
         request: Optional[Union[std_socket.socket, Connection]],

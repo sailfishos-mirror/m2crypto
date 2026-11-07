@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Close SSL server requests rejected by ``verify_request()`` without
+  waiting for the peer to send its TLS close notification.
+
 - Bound SSL.Connection.recv_into() work to one TLS record and leave
   unused memoryview bytes untouched instead of zero-filling them.
 

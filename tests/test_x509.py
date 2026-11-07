@@ -76,6 +76,22 @@ class X509TestCase(unittest.TestCase):
         with self.assertRaises(X509.X509Error):
             X509.new_extension("nonsensicalName", "blabla")
 
+    def test_ext_needs_context(self):
+        # These values make OpenSSL consult the certificates in the
+        # X509V3_CTX, which new_extension() does not provide; they must
+        # raise rather than dereference an uninitialised context.
+        for name, value in (
+            ("subjectAltName", "email:copy"),
+            ("subjectAltName", "email:move"),
+            ("issuerAltName", "issuer:copy"),
+            ("authorityKeyIdentifier", "keyid"),
+            ("authorityKeyIdentifier", "issuer"),
+            ("subjectKeyIdentifier", "critical,hash"),
+        ):
+            with self.subTest(name=name, value=value):
+                with self.assertRaises(X509.X509Error):
+                    X509.new_extension(name, value)
+
     def test_extstack(self):
         # new
         ext1 = X509.new_extension("subjectAltName", "DNS:foobar.example.com")

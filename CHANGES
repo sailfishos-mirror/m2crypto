@@ -1,6 +1,10 @@
 Unreleased
 ----------
 
+- Initialise all X509V3_CTX fields before parsing extension values so
+  context-dependent extensions fail cleanly instead of dereferencing
+  uninitialised pointers.
+
 - Raise EVPError when a legacy RSA or DSA key cannot be exported to read
   its modulus, rather than dereferencing a NULL key.
 

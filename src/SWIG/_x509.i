@@ -851,6 +851,11 @@ x509v3_set_nconf(void) {
           PyErr_SetString(PyExc_MemoryError, "x509v3_set_nconf");
           return NULL;
       }
+      /* X509V3_set_nconf() only sets db and db_meth; clear flags and the
+       * issuer/subject/request/CRL pointers so values such as
+       * "email:copy" or "keyid" fail cleanly instead of dereferencing
+       * whatever the freshly allocated block happened to contain. */
+      X509V3_set_ctx(ctx, NULL, NULL, NULL, NULL, 0);
       X509V3_set_nconf(ctx, conf);
       return ctx;
 }

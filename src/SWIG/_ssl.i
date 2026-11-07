@@ -481,6 +481,23 @@ int bio_set_ssl(BIO *bio, SSL *ssl, int flag) {
     return BIO_ctrl(bio, BIO_C_SET_SSL, flag, (char *)ssl);
 }
 
+/* Unlike SSL_set_bio(), ssl takes references of its own instead of the
+ * caller's, so the Python wrappers of rbio and wbio remain owners too. */
+int ssl_set_bio_ref(SSL *ssl, BIO *rbio, BIO *wbio) {
+    if (!BIO_up_ref(rbio)) {
+        m2_PyErr_Msg(_ssl_err);
+        return 0;
+    }
+    if (!BIO_up_ref(wbio)) {
+        BIO_free(rbio);
+        m2_PyErr_Msg(_ssl_err);
+        return 0;
+    }
+    SSL_set0_rbio(ssl, rbio);
+    SSL_set0_wbio(ssl, wbio);
+    return 1;
+}
+
 long ssl_set_mode(SSL *ssl, long mode) {
     return SSL_set_mode(ssl, mode);
 }

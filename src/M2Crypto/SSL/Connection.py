@@ -64,9 +64,8 @@ class Connection:
         self._bio_freed = False
         self.ctx = ctx
         self.ssl: C.SSL = m2.ssl_new(self.ctx.ctx)
-        # SSL_set_bio() takes ownership of the native BIOs. Keep the Python
-        # wrappers alive while SSL owns their pointers, but prevent their
-        # destructors from freeing those pointers a second time.
+        # set_bio() gives SSL references of its own to the native BIOs. Keep
+        # the Python wrappers alive as well while SSL uses their pointers.
         self._readbio: Optional[BIO.BIO] = None
         self._writebio: Optional[BIO.BIO] = None
         if sock is not None:
@@ -195,18 +194,21 @@ class Connection:
         respectively. If a BIO is non-blocking, the Connection will also
         have non-blocking behaviour.
 
-        If there was already a BIO connected to Connection, BIO_free()
-        will be called (for both the reading and writing side, if
-        different).
+        If there was already a BIO connected to Connection, the
+        Connection's reference to it is released (for both the reading
+        and writing side, if different).
+
+        The Connection takes references of its own to the native BIOs;
+        readbio and writebio stay owned by the caller and remain usable
+        after the Connection is closed or deleted.
 
         :param readbio: BIO for reading
         :param writebio: BIO for writing.
         """
-        # SSL_set_bio() takes ownership of both native BIOs. The wrappers
-        # must remain alive, but must not free the pointers independently.
-        readbio._pyfree = 0
-        writebio._pyfree = 0
-        m2.ssl_set_bio(self.ssl, readbio._ptr(), writebio._ptr())
+        # SSL takes references of its own to both native BIOs, so they stay
+        # valid until both SSL and the wrappers have released them.
+        if not m2.ssl_set_bio_ref(self.ssl, readbio._ptr(), writebio._ptr()):
+            raise SSLError("Unable to retain SSL BIO references")
         self._readbio = readbio
         self._writebio = writebio
 

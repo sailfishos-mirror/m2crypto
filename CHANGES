@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Give SSL.Connection its own BIO references so BIO wrappers remain
+  independently owned and usable after the connection is released.
+
 - Detach owned BIOs from filter chains before freeing them, so filters
   cannot retain pointers to freed BIO objects.
 

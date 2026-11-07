@@ -185,6 +185,48 @@ class SSLTestCase(unittest.TestCase):
         if handshake_client.error is not None:
             self.fail(handshake_client.error)
 
+    def test_set_bio_outlives_connection(self):
+        ctx = SSL.Context()
+        readbio = BIO.MemoryBuffer()
+        writebio = BIO.MemoryBuffer()
+        conn = SSL.Connection(ctx)
+        conn.set_bio(readbio, writebio)
+        conn.settimeout(0)
+        conn.set_connect_state()
+        conn.connect_ssl()
+        pending = len(writebio)
+        self.assertGreater(pending, 0)
+        del conn
+        self.assertEqual(len(readbio), 0)
+        self.assertGreaterEqual(len(writebio.read()), pending)
+
+    def test_set_bio_replaced(self):
+        ctx = SSL.Context()
+        readbio = BIO.MemoryBuffer()
+        writebio = BIO.MemoryBuffer()
+        conn = SSL.Connection(ctx)
+        conn.set_bio(readbio, writebio)
+        conn.set_bio(BIO.MemoryBuffer(), BIO.MemoryBuffer())
+        self.assertEqual(readbio.write(b"abc"), 3)
+        self.assertEqual(writebio.write(b"abc"), 3)
+
+    def test_set_bio_shared(self):
+        ctx = SSL.Context()
+        c2s = BIO.MemoryBuffer()
+        s2c = BIO.MemoryBuffer()
+        client = SSL.Connection(ctx)
+        server = SSL.Connection(ctx)
+        client.set_bio(s2c, c2s)
+        server.set_bio(c2s, s2c)
+        client.settimeout(0)
+        client.set_connect_state()
+        client.connect_ssl()
+        del client
+        self.assertGreater(len(c2s), 0)
+        server.close()
+        del server
+        self.assertGreater(len(c2s), 0)
+
 
 def suite():
     return unittest.TestLoader().loadTestsFromTestCase(SSLTestCase)

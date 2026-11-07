@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Treat password callback failures as PEM load failures and free any
+  key OpenSSL returned while a callback exception was pending.
+
 - Clear stale OpenSSL errors before parsing DH and DSA MPI parameters,
   and preserve the parser's error when malformed input is rejected.
 

@@ -58,6 +58,11 @@ RSA *rsa_read_key(BIO *f, PyObject *pyfunc) {
     rsa = PEM_read_bio_RSAPrivateKey(f, NULL, passphrase_callback, (void *)pyfunc);
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
+    if (PyErr_Occurred()) {
+        RSA_free(rsa);
+        PyErr_Clear();
+        return NULL;
+    }
     return rsa;
 }
 %}

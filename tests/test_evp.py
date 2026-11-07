@@ -13,7 +13,7 @@ import sys
 
 from binascii import a2b_hex, b2a_hex, hexlify, unhexlify
 
-from M2Crypto import BIO, EVP, RSA, EC, Rand, m2, util
+from M2Crypto import BIO, DSA, EVP, RSA, EC, Rand, m2, util
 from tests import unittest
 from tests.fips import fips_mode
 
@@ -517,6 +517,58 @@ class EVPTestCase(unittest.TestCase):
         pubkey.verify_init()
         pubkey.verify_update(b"test  message")
         self.assertEqual(pubkey.verify_final(sig), 1)
+
+    def test_pem_readers_preserve_callback_exception(self):
+        def encrypted_block(label):
+            return (
+                f"-----BEGIN {label}-----\n"
+                "Proc-Type: 4,ENCRYPTED\n"
+                "DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n"
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+                f"-----END {label}-----\n"
+            ).encode()
+
+        def fail_passphrase(_verify):
+            raise ValueError("passphrase callback failed")
+
+        loaders = (
+            (
+                "RSA PRIVATE KEY",
+                "tests/rsa.priv.pem",
+                EVP.load_key_string,
+                EVP.EVPError,
+            ),
+            (
+                "PUBLIC KEY",
+                "tests/rsa.pub.pem",
+                EVP.load_key_string_pubkey,
+                EVP.EVPError,
+            ),
+            (
+                "RSA PRIVATE KEY",
+                "tests/rsa.priv.pem",
+                RSA.load_key_string,
+                RSA.RSAError,
+            ),
+            (
+                "DSA PRIVATE KEY",
+                "tests/dsa.priv.pem",
+                lambda pem, cb: DSA.load_key_bio(BIO.MemoryBuffer(pem), cb),
+                DSA.DSAError,
+            ),
+            (
+                "EC PRIVATE KEY",
+                "tests/ec.priv.pem",
+                lambda pem, cb: EC.load_key_string(pem.decode("ascii"), cb),
+                IOError,
+            ),
+        )
+        for label, path, load, error_type in loaders:
+            with open(path, "rb") as f:
+                valid_key = f.read()
+            with self.subTest(label=label, path=path):
+                with self.assertRaises(error_type):
+                    load(encrypted_block(label) + valid_key, fail_passphrase)
 
     def test_public_key_reader_does_not_prompt(self):
         pem = (

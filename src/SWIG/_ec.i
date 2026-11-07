@@ -275,6 +275,11 @@ EC_KEY *ec_key_read_bio(BIO *f, PyObject *pyfunc) {
     ret = PEM_read_bio_ECPrivateKey(f, NULL, passphrase_callback, (void *)pyfunc);
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
+    if (PyErr_Occurred()) {
+        EC_KEY_free(ret);
+        PyErr_Clear();
+        return NULL;
+    }
     return ret;
 }
 %}

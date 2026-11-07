@@ -1038,6 +1038,10 @@ EVP_PKEY *pkey_read_pem(BIO *f, PyObject *pyfunc) {
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
 
+    if (PyErr_Occurred()) {
+        EVP_PKEY_free(pk);
+        pk = NULL;
+    }
     if (pk == NULL) {
         PyErr_Format(_evp_err,
                      "Unable to read private key in function %s.", __FUNCTION__);
@@ -1055,6 +1059,10 @@ EVP_PKEY *pkey_read_pem_pubkey(BIO *f, PyObject *pyfunc) {
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
 
+    if (PyErr_Occurred()) {
+        EVP_PKEY_free(pk);
+        pk = NULL;
+    }
     if (pk == NULL) {
         PyErr_Format(_evp_err,
                      "Unable to read public key in function %s.", __FUNCTION__);

@@ -92,6 +92,10 @@ DSA *dsa_read_params(BIO *f, PyObject *pyfunc) {
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
 
+    if (PyErr_Occurred()) {
+        DSA_free(ret);
+        ret = NULL;
+    }
     if (ret == NULL) {
         m2_PyErr_Msg(_dsa_err);
     }
@@ -108,6 +112,10 @@ DSA *dsa_read_key(BIO *f, PyObject *pyfunc) {
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
 
+    if (PyErr_Occurred()) {
+        DSA_free(ret);
+        ret = NULL;
+    }
     if (ret == NULL) {
         m2_PyErr_Msg(_dsa_err);
     }
@@ -124,6 +132,10 @@ DSA *dsa_read_pub_key(BIO *f, PyObject *pyfunc) {
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
 
+    if (PyErr_Occurred()) {
+        DSA_free(ret);
+        ret = NULL;
+    }
     if (ret == NULL) {
         m2_PyErr_Msg(_dsa_err);
     }

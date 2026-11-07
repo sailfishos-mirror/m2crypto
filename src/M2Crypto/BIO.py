@@ -403,17 +403,33 @@ class SSLBio(BIO):
         super().__init__(_pyfree=_pyfree)
         self.bio = m2.bio_new(m2.bio_f_ssl())
         self.closed = 0
+        # The Connection whose SSL pointer this BIO uses, see set_ssl().
+        self._conn: Optional["SSL.Connection"] = None
+
+    def _free(self) -> None:
+        bio = getattr(self, "bio", None)
+        if getattr(self, "_pyfree", 0) and bio:
+            # BIO_set_ssl() chains the read BIO of the SSL behind this BIO
+            # and takes a reference to it, which only BIO_free_all() drops.
+            m2.bio_free_all(bio)
+            self.bio = None
+            self._conn = None
 
     def set_ssl(self, conn: "SSL.Connection", close_flag: int = m2.bio_noclose) -> None:
         """
         Sets the bio to the SSL pointer which is
         contained in the connection object.
+
+        The connection object remains the only owner of the SSL pointer
+        and is kept alive for as long as this bio uses it, so the SSL
+        pointer is freed once both the connection and this bio are gone.
+
+        :param close_flag: ignored, kept for backwards compatibility
         """
-        self._pyfree = 0
         assert self.bio is not None
-        m2.bio_set_ssl(self.bio, conn.ssl, close_flag)  # type: ignore[arg-type]
-        if close_flag == m2.bio_noclose:
-            conn.set_ssl_close_flag(m2.bio_close)
+        m2.bio_set_ssl(self.bio, conn.ssl, m2.bio_noclose)  # type: ignore[arg-type]
+        # This reference keeps the SSL pointer alive while we're not freed.
+        self._conn = conn
 
     def do_handshake(self) -> int:
         """Do the handshake.

@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Keep SSLBio's Connection alive while attached and free the BIO chain
+  without changing the Connection's ownership of its SSL object.
+
 - Preserve the current EVP digest context when reset_context() rejects
   an unknown digest name.
 

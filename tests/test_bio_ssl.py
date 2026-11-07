@@ -6,11 +6,13 @@ Copyright (c) 1999-2002 Ng Pheng Siong. All rights reserved."""
 
 import socket
 import threading
+import weakref
 
 from M2Crypto import BIO
 from M2Crypto import SSL
 from M2Crypto import Err
 from M2Crypto import Rand
+from M2Crypto import m2
 from M2Crypto import threading as m2threading
 
 from tests import unittest
@@ -82,6 +84,25 @@ class SSLTestCase(unittest.TestCase):
         ctx = SSL.Context()
         conn = SSL.Connection(ctx)
         self.sslbio.set_ssl(conn)
+
+    def test_set_ssl_ownership(self):
+        # The Connection owns the SSL whatever the close flag; the BIO has
+        # to keep it alive while using it and to let it go afterwards.
+        for close_flag in (m2.bio_noclose, m2.bio_close):
+            sslbio = BIO.SSLBio()
+            conn = SSL.Connection(SSL.Context())
+            conn.set_connect_state()
+            writebio = BIO.MemoryBuffer()
+            conn.set_bio(BIO.MemoryBuffer(), writebio)
+            sslbio.set_ssl(conn, close_flag)
+            self.assertEqual(conn.ssl_close_flag, m2.bio_noclose)
+            conn_ref = weakref.ref(conn)
+            del conn
+            self.assertIsNotNone(conn_ref())
+            sslbio.do_handshake()
+            self.assertGreater(len(writebio), 0)
+            sslbio.close()
+            self.assertIsNone(conn_ref())
 
     def test_do_handshake_fail(self):  # XXX leaks 64/42066 bytes
         ctx = SSL.Context()

@@ -45,6 +45,13 @@ class DHTestCase(unittest.TestCase):
         a = DH.load_params("tests/dhparams.pem")
         self.assertEqual(a.check_params(), 0)
 
+    def test_compute_key_releases_malformed_mpi_buffer(self):
+        dh = DH.load_params("tests/dhparams.pem")
+        peer = bytearray(b"\x00")
+        with self.assertRaises((DH.DHError, SystemError)):
+            dh.compute_key(peer)
+        peer.append(0)
+
     def test_check_params_releases_gil(self):
         p = 2**2203 - 1
         raw_p = p.to_bytes((p.bit_length() + 8) // 8, "big")

@@ -779,9 +779,9 @@ PyObject *ssl_accept(SSL *ssl, double timeout) {
                 goto done;
 
             case SSL_ERROR_ZERO_RETURN:
-                // Handshake terminated cleanly by peer during the process
-                // Return 0 to indicate connection is not ready/closed.
-                obj = PyLong_FromLong(0L);
+                PyErr_SetString(_ssl_err,
+                                "connection closed by peer during handshake");
+                obj = NULL;
                 goto done;
 
             case SSL_ERROR_WANT_WRITE:
@@ -845,8 +845,12 @@ PyObject *ssl_connect(SSL *ssl, double timeout) {
 
     switch (ssl_err) {
         case SSL_ERROR_NONE:
-        case SSL_ERROR_ZERO_RETURN:
             obj = PyLong_FromLong((long)1);
+            break;
+        case SSL_ERROR_ZERO_RETURN:
+            PyErr_SetString(_ssl_err,
+                            "connection closed by peer during handshake");
+            obj = NULL;
             break;
         case SSL_ERROR_WANT_WRITE:
         case SSL_ERROR_WANT_READ:

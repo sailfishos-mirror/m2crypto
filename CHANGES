@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Treat close_notify before handshake completion as an SSL handshake
+  failure on both client and server paths.
+
 - Free EC public-key objects when point decoding fails and release the
   input buffer on all failure paths.
 

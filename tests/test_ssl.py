@@ -26,6 +26,7 @@ import os.path
 import platform
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -1688,6 +1689,37 @@ class FtpsLibTestCase(unittest.TestCase):
             f.connect("no-such-host-dfgHJK56789", 990)
 
 
+class HandshakeCloseNotifyTestCase(unittest.TestCase):
+    """A close_notify alert before Finished is a handshake failure."""
+
+    def _handshake(self, server_side, peer_sends=b""):
+        ctx = SSL.Context()
+        ctx.load_cert("tests/server.pem")
+        sock, peer = socket.socketpair()
+        conn = SSL.Connection(ctx, sock)
+        try:
+            peer.sendall(peer_sends + b"\x15\x03\x03\x00\x02\x01\x00")
+            with self.assertRaisesRegex(SSL.SSLError, "closed by peer"):
+                conn.handshake_on_existing_socket(server_side=server_side)
+            self.assertFalse(m2.ssl_is_init_finished(conn.ssl))
+        finally:
+            conn.close()
+            peer.close()
+            ctx.close()
+
+    def test_client_rejects_close_notify_before_finished(self):
+        self._handshake(server_side=False)
+
+    def test_server_rejects_close_notify_before_finished(self):
+        client_hello = ssl.MemoryBIO()
+        client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).wrap_bio(
+            ssl.MemoryBIO(), client_hello, server_hostname=srv_host
+        )
+        with self.assertRaises(ssl.SSLWantReadError):
+            client.do_handshake()
+        self._handshake(server_side=True, peer_sends=client_hello.read())
+
+
 class SessionTestCase(unittest.TestCase):
     def test_session_load_bad(self):
         with self.assertRaises(SSL.SSLError):
@@ -1696,6 +1728,9 @@ class SessionTestCase(unittest.TestCase):
 
 def suite():
     suite = unittest.TestSuite()
+    suite.addTest(
+        unittest.TestLoader().loadTestsFromTestCase(HandshakeCloseNotifyTestCase)
+    )
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(SessionTestCase))
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(XmlRpcLibTestCase))
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(FtpsLibTestCase))

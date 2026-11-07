@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Free EC public-key objects when point decoding fails and release the
+  input buffer on all failure paths.
+
 - Return SSL cipher-list snapshots instead of wrappers around OpenSSL's
   connection-owned cipher stack.
 

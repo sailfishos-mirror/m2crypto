@@ -529,7 +529,8 @@ EC_KEY* ec_key_from_pubkey_params(int nid, PyObject *pubkey) {
 
     keypair = ec_key_new_by_curve_name(nid);
     if (!keypair) {
-        m2_PyErr_Msg(_ec_err);
+        /* ec_key_new_by_curve_name() has already set the exception. */
+        m2_PyBuffer_Release(pubkey, &keypairbuf);
         return NULL;
     }
 
@@ -537,6 +538,7 @@ EC_KEY* ec_key_from_pubkey_params(int nid, PyObject *pubkey) {
     if ((o2i_ECPublicKey( &keypair, &tempBuf, keypairbuf.len)) == 0)
     {
         m2_PyErr_Msg(_ec_err);
+        EC_KEY_free(keypair);
         m2_PyBuffer_Release(pubkey, &keypairbuf);
         return NULL;
     }

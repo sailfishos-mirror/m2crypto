@@ -113,6 +113,24 @@ class ECDSATestCase(unittest.TestCase):
         r, s = ec.sign_dsa(self.data)
         assert ec2.verify_dsa(self.data, r, s)
 
+    def test_pub_key_from_params_invalid(self):
+        curve = EC.NID_prime256v1
+        ec = EC.gen_params(curve)
+        ec.gen_key()
+        k = bytearray(ec.pub().get_key())
+        # The pending ECError surfaces wrapped in SystemError, because
+        # the wrapper returns None while the exception is set.
+        # unknown curve
+        with self.assertRaises((EC.ECError, SystemError)):
+            EC.pub_key_from_params(0, k)
+        # point not on the curve
+        k[-1] ^= 1
+        with self.assertRaises((EC.ECError, SystemError)):
+            EC.pub_key_from_params(curve, k)
+        # the buffer must have been released on both failure paths,
+        # otherwise the bytearray cannot be resized
+        k.append(0)
+
 
 def suite():
     return unittest.TestLoader().loadTestsFromTestCase(ECDSATestCase)

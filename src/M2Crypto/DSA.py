@@ -306,7 +306,11 @@ def set_params(p: bytes, q: bytes, g: bytes) -> DSA:
     :return:  instance of DSA.
     """
     dsa = m2.dsa_new()
-    m2.dsa_set_pqg(dsa, p, q, g)
+    try:
+        m2.dsa_set_pqg(dsa, p, q, g)
+    except BaseException:
+        m2.dsa_free(dsa)
+        raise
     return DSA(dsa, 1)
 
 
@@ -331,7 +335,9 @@ def load_params(
     return ret
 
 
-def load_params_bio(bio: BIO.BIO, callback: Callable = util.no_passphrase_callback) -> DSA:
+def load_params_bio(
+    bio: BIO.BIO, callback: Callable = util.no_passphrase_callback
+) -> DSA:
     """
     Factory function that instantiates a DSA object with DSA
     parameters from a M2Crypto.BIO object.
@@ -400,8 +406,12 @@ def pub_key_from_params(p: bytes, q: bytes, g: bytes, pub: bytes) -> DSA_pub:
     :return:  instance of DSA_pub.
     """
     dsa = m2.dsa_new()
-    m2.dsa_set_pqg(dsa, p, q, g)
-    m2.dsa_set_pub(dsa, pub)
+    try:
+        m2.dsa_set_pqg(dsa, p, q, g)
+        m2.dsa_set_pub(dsa, pub)
+    except BaseException:
+        m2.dsa_free(dsa)
+        raise
     return DSA_pub(dsa, 1)
 
 

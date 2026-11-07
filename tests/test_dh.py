@@ -21,6 +21,11 @@ class DHTestCase(unittest.TestCase):
     def genparam_callback2(self):
         pass
 
+    def test_set_params_invalid_mpi(self):
+        for _ in range(10):
+            with self.assertRaises((DH.DHError, SystemError)):
+                DH.set_params(b"\x00", b"\x00")
+
     def test_init_junk(self):
         with self.assertRaises(TypeError):
             DH.DH("junk")

@@ -104,7 +104,11 @@ def load_params_bio(bio: BIO.BIO) -> DH:
 
 def set_params(p: bytes, g: bytes) -> DH:
     dh = m2.dh_new()
-    m2.dh_set_pg(dh, p, g)
+    try:
+        m2.dh_set_pg(dh, p, g)
+    except BaseException:
+        m2.dh_free(dh)
+        raise
     return DH(dh, 1)
 
 

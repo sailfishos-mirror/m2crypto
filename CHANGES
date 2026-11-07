@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Free newly allocated DH, DSA and RSA objects when parameter parsing
+  fails in their factory functions.
+
 - EVP.PKey.assign_rsa() and assign_ec() now take independent key
   references; the legacy capture argument is retained but ignored.
 

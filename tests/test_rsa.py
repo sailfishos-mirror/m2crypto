@@ -50,6 +50,11 @@ class RSATestCase(unittest.TestCase):
         with self.assertRaises(RSA.RSAError):
             RSA.rsa_error()
 
+    def test_new_pub_key_malformed_mpi(self):
+        for _ in range(10):
+            with self.assertRaises((RSA.RSAError, SystemError)):
+                RSA.new_pub_key((b"\x00", b"\x00"))
+
     def test_loadkey_junk(self):
         with self.assertRaises(RSA.RSAError):
             RSA.load_key(self.errkey)

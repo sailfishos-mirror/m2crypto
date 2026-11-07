@@ -23,6 +23,15 @@ class DSATestCase(unittest.TestCase):
     def callback(self, *args):
         pass
 
+    def test_factories_free_keys_after_malformed_mpi(self):
+        for _ in range(10):
+            with self.assertRaises((DSA.DSAError, SystemError)):
+                DSA.set_params(b"\x00", b"\x00", b"\x00")
+            with self.assertRaises((DSA.DSAError, SystemError)):
+                DSA.pub_key_from_params(
+                    b"\x00", b"\x00", b"\x00", b"\x00"
+                )
+
     def test_loadkey_junk(self):
         with self.assertRaises(DSA.DSAError):
             DSA.load_key(self.errkey)

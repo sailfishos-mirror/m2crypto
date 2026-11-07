@@ -495,5 +495,9 @@ def new_pub_key(e_n: Tuple[bytes, bytes]) -> RSA_pub:
     """
     e, n = e_n
     rsa = m2.rsa_new()
-    m2.rsa_set_en(rsa, e, n)
+    try:
+        m2.rsa_set_en(rsa, e, n)
+    except BaseException:
+        m2.rsa_free(rsa)
+        raise
     return RSA_pub(rsa, 1)

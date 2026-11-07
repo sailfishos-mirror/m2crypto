@@ -59,6 +59,21 @@ class AESTestCase(unittest.TestCase):
         m2.AES_free(key2)
         # Just to make sure nothing crashed
 
+    def test_set_key_bad_length(self):
+        key = m2.aes_new()
+        try:
+            for op in (0, 1):
+                for value, bits in (
+                    (KEY_TEXT, 256),
+                    (KEY_TEXT * 2, 128),
+                    (b"", 0),
+                    (KEY_TEXT[:8], 64),
+                ):
+                    with self.assertRaises(ValueError):
+                        m2.AES_set_key(key, value, bits, op)
+        finally:
+            m2.AES_free(key)
+
     def test_type_check(self):
         key = m2.aes_new()
         m2.AES_set_key(key, KEY_TEXT, 128, 1)
@@ -67,7 +82,7 @@ class AESTestCase(unittest.TestCase):
         self.assertEqual(res, 1)  # Just to make sure nothing crashed
 
     def test_crypt(self):
-        padded = b"zezulicka       "  # len(padded) % 16 == 0
+        padded = b"zezulicka       "  # len(padded) == m2.AES_BLOCK_SIZE
         key = m2.aes_new()
         # op == 0: encrypt
         # otherwise: decrypt (Python code will supply the value 1.)
@@ -81,6 +96,21 @@ class AESTestCase(unittest.TestCase):
         m2.AES_free(key2)
 
         self.assertEqual(padded, observed)
+
+    def test_crypt_not_one_block(self):
+        block = b"zezulicka       "
+        for op in (0, 1):
+            key = m2.aes_new()
+            try:
+                m2.AES_set_key(key, KEY_TEXT, 128, op)
+                for data in (b"", block[:3], block[:15], block + b" ", block * 2):
+                    with self.assertRaises(ValueError):
+                        m2.AES_crypt(key, data, len(data), op)
+                for outlen in (-1, 0, 3, 17, 600):
+                    with self.assertRaises(ValueError):
+                        m2.AES_crypt(key, block, outlen, op)
+            finally:
+                m2.AES_free(key)
 
 
 def suite():

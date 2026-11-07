@@ -43,15 +43,27 @@ void AES_free(AES_KEY *key) {
 */
 PyObject *AES_set_key(AES_KEY *key, PyObject *value, int bits, int op) {
     Py_buffer vbuf;
+    int ret;
 
     if (m2_PyObject_GetBuffer(value, &vbuf, PyBUF_SIMPLE) == -1)
       return NULL;
 
+    if (vbuf.len != bits / 8) {
+        PyErr_SetString(PyExc_ValueError,
+                        "AES_set_key: key length does not match bits");
+        m2_PyBuffer_Release(value, &vbuf);
+        return NULL;
+    }
     if (op == 0)
-        AES_set_encrypt_key((const unsigned char *)vbuf.buf, bits, key);
+        ret = AES_set_encrypt_key((const unsigned char *)vbuf.buf, bits, key);
     else
-        AES_set_decrypt_key((const unsigned char *)vbuf.buf, bits, key);
+        ret = AES_set_decrypt_key((const unsigned char *)vbuf.buf, bits, key);
     m2_PyBuffer_Release(value, &vbuf);
+    if (ret != 0) {
+        PyErr_SetString(PyExc_ValueError,
+                        "AES_set_key: bits must be 128, 192 or 256");
+        return NULL;
+    }
     Py_RETURN_NONE;
 }
 
@@ -67,6 +79,12 @@ PyObject *AES_crypt(const AES_KEY *key, PyObject *in, int outlen, int op) {
     if (m2_PyObject_GetBuffer(in, &buf, PyBUF_SIMPLE) == -1)
         return NULL;
 
+    if (buf.len != AES_BLOCK_SIZE || outlen != AES_BLOCK_SIZE) {
+        PyErr_SetString(PyExc_ValueError,
+                        "AES_crypt: input and output must be one AES block");
+        m2_PyBuffer_Release(in, &buf);
+        return NULL;
+    }
     if (!(out=(unsigned char *)PyMem_Malloc(outlen))) {
         PyErr_SetString(PyExc_MemoryError, "AES_crypt");
         m2_PyBuffer_Release(in, &buf);

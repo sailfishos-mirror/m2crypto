@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Reject invalid AES key and block lengths before calling fixed-size
+  OpenSSL AES primitives.
+
 - Clear stale OpenSSL errors before TLS and BIO I/O so unrelated failures
   do not turn retryable operations or EOF into errors.
 

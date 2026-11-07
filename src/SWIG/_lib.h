@@ -32,6 +32,7 @@ static int m2_PyObject_GetBufferInt(PyObject *obj, Py_buffer *view, int flags);
 
 int bn_gencb_callback(int p, int n, BN_GENCB *gencb);
 int passphrase_callback(char *buf, int num, int v, void *userdata);
+int no_passphrase_callback(char *buf, int num, int v, void *userdata);
 
 void lib_init(void);
 

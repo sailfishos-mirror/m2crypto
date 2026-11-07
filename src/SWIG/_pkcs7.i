@@ -147,7 +147,7 @@ PKCS7 *pkcs7_sign0(X509 *x509, EVP_PKEY *pkey, BIO *bio, EVP_MD *hash, int flags
 %threadallow pkcs7_read_bio;
 %inline %{
 PKCS7 *pkcs7_read_bio(BIO *bio) {
-    return PEM_read_bio_PKCS7(bio, NULL, NULL, NULL);
+    return PEM_read_bio_PKCS7(bio, NULL, no_passphrase_callback, NULL);
 }
 %}
 

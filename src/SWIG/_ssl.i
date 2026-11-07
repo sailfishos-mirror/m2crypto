@@ -1257,7 +1257,7 @@ void i2d_ssl_session(BIO *bio, SSL_SESSION *sess) {
 %threadallow ssl_session_read_pem;
 %inline %{
 SSL_SESSION *ssl_session_read_pem(BIO *bio) {
-    return PEM_read_bio_SSL_SESSION(bio, NULL, NULL, NULL);
+    return PEM_read_bio_SSL_SESSION(bio, NULL, no_passphrase_callback, NULL);
 }
 %}
 %typemap(out) SSL_SESSION * ;

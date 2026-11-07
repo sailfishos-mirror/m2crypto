@@ -600,7 +600,7 @@ def load_key(
 
 def load_key_pubkey(
     file: Union[str, bytes],
-    callback: Callable = util.passphrase_callback,
+    callback: Callable = util.no_passphrase_callback,
 ) -> PKey:
     """
     Load an M2Crypto.EVP.PKey from a public key as a file.
@@ -644,7 +644,7 @@ def load_key_bio(bio: BIO.BIO, callback: Callable = util.passphrase_callback) ->
 
 
 def load_key_bio_pubkey(
-    bio: BIO.BIO, callback: Callable = util.passphrase_callback
+    bio: BIO.BIO, callback: Callable = util.no_passphrase_callback
 ) -> PKey:
     """
     Load an M2Crypto.EVP.PKey from a public key as a M2Crypto.BIO object.
@@ -688,7 +688,7 @@ def load_key_string(
 
 def load_key_string_pubkey(
     string: Union[str, bytes],
-    callback: Callable = util.passphrase_callback,
+    callback: Callable = util.no_passphrase_callback,
 ) -> PKey:
     """
     Load an M2Crypto.EVP.PKey from a public key as a string.

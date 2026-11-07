@@ -312,7 +312,7 @@ def set_params(p: bytes, q: bytes, g: bytes) -> DSA:
 
 def load_params(
     file: Union[str, bytes],
-    callback: Callable = util.passphrase_callback,
+    callback: Callable = util.no_passphrase_callback,
 ) -> DSA:
     """
     Factory function that instantiates a DSA object with DSA
@@ -331,7 +331,7 @@ def load_params(
     return ret
 
 
-def load_params_bio(bio: BIO.BIO, callback: Callable = util.passphrase_callback) -> DSA:
+def load_params_bio(bio: BIO.BIO, callback: Callable = util.no_passphrase_callback) -> DSA:
     """
     Factory function that instantiates a DSA object with DSA
     parameters from a M2Crypto.BIO object.
@@ -407,7 +407,7 @@ def pub_key_from_params(p: bytes, q: bytes, g: bytes, pub: bytes) -> DSA_pub:
 
 def load_pub_key(
     file: Union[str, bytes],
-    callback: Callable = util.passphrase_callback,
+    callback: Callable = util.no_passphrase_callback,
 ) -> DSA_pub:
     """
     Factory function that instantiates a DSA_pub object using
@@ -428,7 +428,7 @@ def load_pub_key(
 
 
 def load_pub_key_bio(
-    bio: BIO.BIO, callback: Callable = util.passphrase_callback
+    bio: BIO.BIO, callback: Callable = util.no_passphrase_callback
 ) -> DSA_pub:
     """
     Factory function that instantiates a DSA_pub object using

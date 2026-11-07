@@ -51,7 +51,7 @@ int dh_type_check(DH *dh) {
 %threadallow dh_read_parameters;
 %inline %{
 DH *dh_read_parameters(BIO *bio) {
-    return PEM_read_bio_DHparams(bio, NULL, NULL, NULL);
+    return PEM_read_bio_DHparams(bio, NULL, no_passphrase_callback, NULL);
 }
 
 DH *dh_generate_parameters(int plen, int g, PyObject *pyfunc) {

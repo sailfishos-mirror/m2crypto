@@ -485,6 +485,18 @@ int passphrase_callback(char *buf, int num, int v, void *arg) {
     PyGILState_Release(gilstate);
     return len;
 }
+
+/* Callback for the PEM readers of objects which are never encrypted
+ * (certificates, requests, CRLs, public keys, parameters, ...). With a
+ * NULL callback OpenSSL answers a "Proc-Type: 4,ENCRYPTED" header in
+ * the (possibly untrusted) input with its interactive default, which
+ * prompts for the passphrase on the terminal or stdin and blocks until
+ * a line arrives. Declining turns such input into an ordinary parse
+ * error ("bad password read"). Doesn't touch the Python C API, so it
+ * is safe to call with the GIL released (%threadallow). */
+int no_passphrase_callback(char *buf, int num, int v, void *arg) {
+    return -1;
+}
 %}
 
 %inline %{

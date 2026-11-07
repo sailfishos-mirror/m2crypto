@@ -255,7 +255,7 @@ PyObject *ec_key_get_public_key(EC_KEY *key) {
 %threadallow ec_key_read_pubkey;
 %inline %{
 EC_KEY *ec_key_read_pubkey(BIO *f) {
-    return PEM_read_bio_EC_PUBKEY(f, NULL, NULL, NULL);
+    return PEM_read_bio_EC_PUBKEY(f, NULL, no_passphrase_callback, NULL);
 }
 %}
 

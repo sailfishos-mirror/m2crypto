@@ -36,6 +36,18 @@ class DSATestCase(unittest.TestCase):
             with self.assertRaises(DSA.DSAError):
                 setattr(dsa, k, 1)
 
+    def test_parameter_reader_does_not_prompt(self):
+        pem = (
+            b"-----BEGIN DSA PARAMETERS-----\n"
+            b"Proc-Type: 4,ENCRYPTED\n"
+            b"DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n"
+            + b"A" * 64
+            + b"\n-----END DSA PARAMETERS-----\n"
+        )
+        with BIO.MemoryBuffer(pem) as bio:
+            with self.assertRaises(DSA.DSAError):
+                DSA.load_params_bio(bio)
+
     def test_loadparam(self):
         with self.assertRaises(DSA.DSAError):
             DSA.load_key(self.param)

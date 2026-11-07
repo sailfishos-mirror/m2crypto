@@ -647,6 +647,27 @@ class X509TestCase(unittest.TestCase):
         except SystemError:
             pass
 
+    def test_encrypted_pem_header(self):
+        # A PEM block with the legacy encryption headers must be rejected
+        # at once, without OpenSSL prompting for the pass phrase on the
+        # terminal or stdin. The exact reason distinguishes the declined
+        # callback from a failed prompt ("problems getting password; ...").
+        for label, load in (
+            ("CERTIFICATE", X509.load_cert_string),
+            ("CERTIFICATE REQUEST", X509.load_request_string),
+            ("X509 CRL", X509.load_crl_string),
+        ):
+            pem = (
+                "-----BEGIN {0}-----\n"
+                "Proc-Type: 4,ENCRYPTED\n"
+                "DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n"
+                "\n"
+                "{1}\n"
+                "-----END {0}-----\n"
+            ).format(label, "A" * 64)
+            with self.assertRaisesRegex(X509.X509Error, "^bad password read$"):
+                load(pem)
+
     def test_long_serial(self):
         cert = X509.load_cert("tests/long_serial_cert.pem")
         self.assertEqual(cert.get_serial_number(), 17616841808974579194)

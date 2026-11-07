@@ -93,7 +93,7 @@ int rsa_write_key_no_cipher(RSA *rsa, BIO *f, PyObject *pyfunc) {
 %threadallow rsa_read_pub_key;
 %inline %{
 RSA *rsa_read_pub_key(BIO *f) {
-    return PEM_read_bio_RSA_PUBKEY(f, NULL, NULL, NULL);
+    return PEM_read_bio_RSA_PUBKEY(f, NULL, no_passphrase_callback, NULL);
 }
 %}
 

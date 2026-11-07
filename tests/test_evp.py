@@ -486,6 +486,17 @@ class EVPTestCase(unittest.TestCase):
         pubkey.verify_update(b"test  message")
         self.assertEqual(pubkey.verify_final(sig), 1)
 
+    def test_public_key_reader_does_not_prompt(self):
+        pem = (
+            b"-----BEGIN PUBLIC KEY-----\n"
+            b"Proc-Type: 4,ENCRYPTED\n"
+            b"DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n"
+            + b"A" * 64
+            + b"\n-----END PUBLIC KEY-----\n"
+        )
+        with self.assertRaises((EVP.EVPError, SystemError)):
+            EVP.load_key_string_pubkey(pem)
+
     def test_load_bad(self):
         with self.assertRaises(BIO.BIOError):
             EVP.load_key("thisdoesnotexist-dfgh56789")

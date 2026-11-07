@@ -306,7 +306,7 @@ extern int X509_STORE_set_flags(X509_STORE *ctx, unsigned long flags);
 %threadallow x509_read_pem;
 %inline %{
 X509 *x509_read_pem(BIO *bio) {
-    return PEM_read_bio_X509(bio, NULL, NULL, NULL);
+    return PEM_read_bio_X509(bio, NULL, no_passphrase_callback, NULL);
 }
 %}
 
@@ -590,7 +590,7 @@ X509_REQ *d2i_x509_req(BIO *bio) {
 %threadallow x509_req_read_pem;
 %inline %{
 X509_REQ *x509_req_read_pem(BIO *bio) {
-    return PEM_read_bio_X509_REQ(bio, NULL, NULL, NULL);
+    return PEM_read_bio_X509_REQ(bio, NULL, no_passphrase_callback, NULL);
 }
 %}
 
@@ -635,7 +635,7 @@ int x509_req_write_pem(BIO *bio, X509_REQ *x) {
 %threadallow x509_crl_read_pem;
 %inline %{
 X509_CRL *x509_crl_read_pem(BIO *bio) {
-    return PEM_read_bio_X509_CRL(bio, NULL, NULL, NULL);
+    return PEM_read_bio_X509_CRL(bio, NULL, no_passphrase_callback, NULL);
 }
 %}
 %typemap(out) X509_CRL * ;

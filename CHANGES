@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Detach owned BIOs from filter chains before freeing them, so filters
+  cannot retain pointers to freed BIO objects.
+
 - Keep SSLBio's Connection alive while attached and free the BIO chain
   without changing the Connection's ownership of its SSL object.
 

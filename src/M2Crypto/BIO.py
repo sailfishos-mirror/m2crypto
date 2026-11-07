@@ -48,6 +48,11 @@ class BIO(object):
     def _free(self) -> None:
         bio = getattr(self, "bio", None)
         if getattr(self, "_pyfree", 0) and bio:
+            # BIO_free() does not unlink the BIO from its chain. Detach it
+            # first, so that a filter BIO pushed on top of it (IOBuffer,
+            # CipherStream) is not left with a dangling next_bio when it
+            # is popped and freed later.
+            m2.bio_pop(bio)
             m2.bio_free(bio)
             self.bio = None
 

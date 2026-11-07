@@ -13,7 +13,7 @@ import ctypes
 if platform.system() == "Windows":
     import ctypes.wintypes
 
-from M2Crypto.BIO import File, openfile
+from M2Crypto.BIO import CipherStream, File, IOBuffer, openfile
 from tests import unittest
 
 log = logging.getLogger(__name__)
@@ -146,6 +146,37 @@ class FileTestCase(unittest.TestCase):
             # Seek absolute
             f.seek(6)
             self.assertEqual(f.tell(), 6)
+
+    def test_close_under_iobuffer(self):
+        # Closing the file while an IOBuffer is still pushed on top of it
+        # must not leave the buffer BIO chained to a freed BIO.
+        with open(self.fname, "wb") as f:
+            f.write(b"hello\nworld\n")
+        with openfile(self.fname, "rb") as f:
+            io = IOBuffer(f)
+            self.assertEqual(io.readline(), b"hello\n")
+        del io
+
+    def test_close_under_cipherstream(self):
+        # Same as above with a CipherStream left on top of the file.
+        with openfile(self.fname, "wb") as f:
+            cf = CipherStream(f)
+            cf.set_cipher("aes_128_cbc", b"k" * 16, b"i" * 16, 1)
+            cf.write(self.data)
+            cf.flush()
+        del cf
+
+    def test_close_under_chain(self):
+        # IOBuffer -> CipherStream -> File, closed from the bottom up.
+        f = openfile(self.fname, "wb")
+        cf = CipherStream(f)
+        cf.set_cipher("aes_128_cbc", b"k" * 16, b"i" * 16, 1)
+        io = IOBuffer(cf)
+        io.write(self.data)
+        io.flush()
+        cf.close()
+        f.close()
+        del io
 
 
 def suite():

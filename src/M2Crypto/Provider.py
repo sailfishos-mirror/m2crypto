@@ -1,11 +1,13 @@
 """M2Crypto wrapper for the OpenSSL provider API.
 
 Each provider uses a private OpenSSL library context so its implementations do
-not affect algorithm selection in the process-wide default context.
+not affect algorithm selection in the process-wide default context. The
+context is created once per provider name and kept for the life of the
+process.
 """
 
 import re
-from typing import Optional
+from typing import Dict, List, Optional, Tuple
 
 from M2Crypto import EVP, X509, m2
 from M2Crypto import types as C
@@ -17,11 +19,25 @@ class ProviderError(ValueError):
 
 m2.provider_init_error(ProviderError)  # type: ignore[attr-defined]
 
+# An OSSL_LIB_CTX is not reference counted, and every key or certificate
+# created in it keeps pointing at it, as does whatever they are later copied
+# or installed into (a public key extracted from a certificate, an RSA or EC
+# key extracted from a PKey, a request or SSL context the key was set on).
+# M2Crypto cannot know when the last such object is gone, so a context must
+# never be freed once something was handed out from it. Contexts are
+# therefore created once per provider name and kept for the life of the
+# process.
+_contexts: Dict[str, Tuple[C.OSSL_LIB_CTX, C.OSSL_PROVIDER, List[C.OSSL_PROVIDER]]] = {}
+
 
 class Provider(object):
     """
     Wrapper for OpenSSL PROVIDER object.
     """
+
+    _context: Optional[C.OSSL_LIB_CTX]
+    _ptr: Optional[C.OSSL_PROVIDER]
+    _supporting_providers: List[C.OSSL_PROVIDER]
 
     def __init__(self, _id: str):
         """
@@ -30,6 +46,10 @@ class Provider(object):
         :param _id: A string identifying the OpenSSL provider to load.
         :raises ProviderError: If the provider fails to load.
         """
+        if _id in _contexts:
+            self._context, self._ptr, self._supporting_providers = _contexts[_id]
+            return
+
         self._context = m2.provider_context_new()
         self._supporting_providers = []
         self._ptr = None
@@ -52,18 +72,19 @@ class Provider(object):
             if self._ptr is None:
                 raise ProviderError(f"Failed to load OpenSSL provider '{_id}'")
         except Exception:
+            # Nothing has been handed out from this context yet.
             self._close()
             raise
 
-    def __del__(self) -> None:
-        """Unload the providers and free their private library context."""
-        try:
-            self._close()
-        except Exception:
-            # Destructors must not raise.
-            pass
+        assert self._context is not None
+        assert self._ptr is not None
+        _contexts[_id] = (self._context, self._ptr, self._supporting_providers)
 
     def _close(self) -> None:
+        """Unload the providers and free their private library context.
+
+        Only safe while no key or certificate created in the context exists.
+        """
         provider = getattr(self, "_ptr", None)
         if provider is not None:
             m2.provider_unload(provider)
@@ -79,14 +100,16 @@ class Provider(object):
             self._context = None
 
     def _context_ptr(self) -> C.OSSL_LIB_CTX:
-        if self._context is None:
+        context = self._context
+        if context is None:
             raise ProviderError("Provider is closed")
-        return self._context
+        return context
 
     def _provider_ptr(self) -> C.OSSL_PROVIDER:
-        if self._ptr is None:
+        provider = self._ptr
+        if provider is None:
             raise ProviderError("Provider is closed")
-        return self._ptr
+        return provider
 
     def load_key(self, uri: str) -> EVP.PKey:
         """
@@ -112,9 +135,7 @@ class Provider(object):
         if not cptr:
             raise ProviderError("Key or card not found")
 
-        pkey = EVP.PKey(cptr, _pyfree=1)
-        setattr(pkey, "_provider_owner", self)
-        return pkey
+        return EVP.PKey(cptr, _pyfree=1)
 
     def load_certificate(self, uri: str) -> X509.X509:
         """
@@ -132,9 +153,7 @@ class Provider(object):
         if not cptr:
             raise ProviderError("Certificate or card not found")
 
-        certificate = X509.X509(cptr, _pyfree=1)
-        setattr(certificate, "_provider_owner", self)
-        return certificate
+        return X509.X509(cptr, _pyfree=1)
 
     def generate_rsa_key_pair(
         self, bits: int = 2048, exponent: int = 65537
@@ -158,9 +177,7 @@ class Provider(object):
         if not cptr:
             raise ProviderError("Failed to generate RSA key pair")
 
-        pkey = EVP.PKey(cptr, _pyfree=1)
-        setattr(pkey, "_provider_owner", self)
-        return pkey
+        return EVP.PKey(cptr, _pyfree=1)
 
     def generate_ec_key_pair(self, curve_name: str = "prime256v1") -> EVP.PKey:
         """
@@ -180,9 +197,7 @@ class Provider(object):
         if not cptr:
             raise ProviderError("Failed to generate EC key pair")
 
-        pkey = EVP.PKey(cptr, _pyfree=1)
-        setattr(pkey, "_provider_owner", self)
-        return pkey
+        return EVP.PKey(cptr, _pyfree=1)
 
     def destroy_key(self, uri: str, user_pin: Optional[str] = None) -> None:
         """

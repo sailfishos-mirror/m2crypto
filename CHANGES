@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Keep each OpenSSL provider library context alive for the process so
+  derived keys and certificates cannot outlive their context.
+
 - Treat verification callback results outside integer 0 or 1 as failures
   in both TLS and X509 store verification.
 

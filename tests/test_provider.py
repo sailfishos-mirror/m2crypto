@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from M2Crypto import Provider
+from M2Crypto import Provider, X509, m2
 
 PIN = "123456"
 SO_PIN = "12345678"
@@ -378,9 +378,63 @@ class TestM2CryptoProvider(unittest.TestCase):
         self.assertEqual(verification_status, 1, "Signature verification failed.")
 
 
+@unittest.skipIf(
+    m2.OPENSSL_VERSION_NUMBER < 0x30000000, "Providers require OpenSSL >= 3.0"
+)
+class TestProviderContextLifetime(unittest.TestCase):
+    """
+    Objects created in a provider's private library context must stay
+    usable after the Provider instance itself has been dropped.
+
+    Uses the "default" provider and a file: URI, so no PKCS#11 token is
+    needed.
+    """
+
+    CERT_URI = "file:" + os.path.abspath(os.path.join("tests", "x509.pem"))
+
+    def test_pubkey_outlives_provider(self):
+        provider = Provider.Provider("default")
+        pubkey = provider.load_certificate(self.CERT_URI).get_pubkey()
+        del provider
+        gc.collect()
+        expected = X509.load_cert("tests/x509.pem").get_pubkey()
+        self.assertEqual(pubkey.get_modulus(), expected.get_modulus())
+        self.assertEqual(pubkey.as_der(), expected.as_der())
+
+    def test_rsa_outlives_provider(self):
+        rsa = Provider.Provider("default").generate_rsa_key_pair().get_rsa()
+        gc.collect()
+        digest = hashlib.sha256(b"data").digest()
+        signature = rsa.sign(digest, "sha256")
+        self.assertEqual(rsa.verify(digest, signature, "sha256"), 1)
+
+    def test_ec_outlives_provider(self):
+        ec = Provider.Provider("default").generate_ec_key_pair().get_ec()
+        gc.collect()
+        digest = hashlib.sha256(b"data").digest()
+        self.assertEqual(ec.verify_dsa_asn1(digest, ec.sign_dsa_asn1(digest)), 1)
+
+    def test_request_outlives_provider(self):
+        key = Provider.Provider("default").generate_rsa_key_pair()
+        req = X509.Request()
+        req.set_pubkey(key)
+        req.sign(key, "sha256")
+        del key
+        gc.collect()
+        self.assertEqual(req.verify(req.get_pubkey()), 1)
+
+    def test_same_provider_shares_context(self):
+        first = Provider.Provider("default")
+        second = Provider.Provider("default")
+        self.assertIs(first._context, second._context)
+
+
 def suite():
     suite = unittest.TestSuite()
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(TestM2CryptoProvider))
+    suite.addTest(
+        unittest.TestLoader().loadTestsFromTestCase(TestProviderContextLifetime)
+    )
     return suite
 
 

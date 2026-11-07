@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Provider load errors no longer include the supplied URI, which may
+  contain PINs or other credentials.
+
 - Create newly saved private-key files with owner-only permissions.
   Existing files keep their current permissions.
 

@@ -20,6 +20,32 @@ PRIVKEY_URI = f"pkcs11:id=%01;type=private?pin-value={PIN}"
 PUBKEY_URI = "pkcs11:id=%01;type=public"
 
 
+class TestProviderErrorMessages(unittest.TestCase):
+    """Provider errors must not echo PIN-bearing URIs."""
+
+    pin = "S3cret-PIN-7731"
+
+    def assert_uri_secret_is_hidden(self, loader, uri):
+        provider = Provider.Provider("default")
+        try:
+            with self.assertRaises(Exception) as cm:
+                loader(provider, uri)
+            exc = cm.exception
+            while exc is not None:
+                self.assertNotIn(self.pin, str(exc))
+                exc = exc.__cause__ or exc.__context__
+        finally:
+            provider._close()
+
+    def test_load_key_error_hides_pin(self):
+        uri = "pkcs11:object=missing;type=private?pin-value=" + self.pin
+        self.assert_uri_secret_is_hidden(Provider.Provider.load_key, uri)
+
+    def test_load_certificate_error_hides_pin(self):
+        uri = "pkcs11:object=missing;type=cert?pin-value=" + self.pin
+        self.assert_uri_secret_is_hidden(Provider.Provider.load_certificate, uri)
+
+
 @unittest.skipIf("BSD" in platform.system(), "Tests are broken on *BSD")
 class TestM2CryptoProvider(unittest.TestCase):
     """

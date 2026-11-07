@@ -91,7 +91,7 @@ EVP_PKEY *provider_load_key(OSSL_LIB_CTX *libctx, const char *uri)
     ERR_clear_error();
     store = OSSL_STORE_open_ex(uri, libctx, NULL, NULL, NULL, NULL, NULL, NULL);
     if (store == NULL) {
-        raise_ossl_error(_provider_err, "Failed to open store: %s", uri);
+        raise_ossl_error(_provider_err, "Failed to open key store");
         return NULL;
     }
 
@@ -140,7 +140,7 @@ EVP_PKEY *provider_load_key(OSSL_LIB_CTX *libctx, const char *uri)
         int type = OSSL_STORE_INFO_get_type(info);
 
         if (key != NULL) {
-            PyErr_Format(_provider_err, "Multiple keys matching URI: %s", uri);
+            PyErr_SetString(_provider_err, "Multiple keys matching URI");
             OSSL_STORE_INFO_free(info);
             OSSL_STORE_close(store);
             return NULL;
@@ -154,7 +154,7 @@ EVP_PKEY *provider_load_key(OSSL_LIB_CTX *libctx, const char *uri)
                 break;
             }
             if (key != NULL) {
-                PyErr_Format(provider_exc(), "Multiple keys matching URI: %s", uri);
+                PyErr_SetString(provider_exc(), "Multiple keys matching URI");
                 OSSL_STORE_INFO_free(info);
                 OSSL_STORE_close(store);
                 return NULL;
@@ -171,7 +171,7 @@ EVP_PKEY *provider_load_key(OSSL_LIB_CTX *libctx, const char *uri)
             }
 #endif
             if (key != NULL) {
-                PyErr_Format(provider_exc(), "Multiple keys matching URI: %s", uri);
+                PyErr_SetString(provider_exc(), "Multiple keys matching URI");
                 OSSL_STORE_INFO_free(info);
                 OSSL_STORE_close(store);
                 return NULL;
@@ -186,8 +186,7 @@ EVP_PKEY *provider_load_key(OSSL_LIB_CTX *libctx, const char *uri)
     }
 
     if (key == NULL) {
-        raise_ossl_error(_provider_err,
-                         "Failed to load key from URI: %s", uri);
+        raise_ossl_error(_provider_err, "Failed to load key from URI");
     }
     OSSL_STORE_close(store);
 
@@ -220,7 +219,7 @@ X509 *provider_load_certificate(OSSL_LIB_CTX *libctx, const char *uri)
     ERR_clear_error();
     store = OSSL_STORE_open_ex(uri, libctx, NULL, NULL, NULL, NULL, NULL, NULL);
     if (store == NULL) {
-        raise_ossl_error(_provider_err, "Failed to open store: %s", uri);
+        raise_ossl_error(_provider_err, "Failed to open certificate store");
         return NULL;
     }
 
@@ -231,8 +230,7 @@ X509 *provider_load_certificate(OSSL_LIB_CTX *libctx, const char *uri)
         switch (type) {
         case OSSL_STORE_INFO_CERT:
             if (cert != NULL) {
-                raise_ossl_error(provider_exc(),
-                                 "Multiple certs matching URI: %s", uri);
+                raise_ossl_error(provider_exc(), "Multiple certs matching URI");
                 OSSL_STORE_INFO_free(info);
                 OSSL_STORE_close(store);
                 return NULL;
@@ -247,7 +245,7 @@ X509 *provider_load_certificate(OSSL_LIB_CTX *libctx, const char *uri)
     }
 
     if (cert == NULL) {
-        raise_ossl_error(_provider_err, "Failed to load cert from URI: %s", uri);
+        raise_ossl_error(_provider_err, "Failed to load certificate from URI");
     }
     OSSL_STORE_close(store);
 

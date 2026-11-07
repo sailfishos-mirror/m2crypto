@@ -8,6 +8,7 @@ Copyright (C) 2004-2007 OSAF. All Rights Reserved.
 Copyright 2008 Heikki Toivonen. All rights reserved.
 """
 
+import errno
 import logging
 import socket
 import io
@@ -408,7 +409,10 @@ class Connection:
         return m2.ssl_pending(self.ssl)
 
     def write(self, data: bytes) -> int:
-        return m2.ssl_write(self.ssl, data, self._timeout)
+        ret = m2.ssl_write(self.ssl, data, self._timeout)
+        if ret == -1 and self._timeout == 0:
+            raise BlockingIOError(errno.EWOULDBLOCK, "SSL operation would block")
+        return ret
 
     sendall = send = write
 
@@ -442,6 +446,8 @@ class Connection:
         # its temporary allocation regardless of the caller's buffer.
         buff_bytes = m2.ssl_read(self.ssl, min(n, _MAX_TLS_RECORD), self._timeout)
         if buff_bytes is None:
+            if self._timeout == 0:
+                raise BlockingIOError(errno.EWOULDBLOCK, "SSL operation would block")
             return 0
         buflen = len(buff_bytes)
 
@@ -457,6 +463,8 @@ class Connection:
         if size <= 0:
             raise ValueError("size <= 0")
         ret: Optional[bytes] = m2.ssl_read(self.ssl, size, self._timeout)
+        if ret is None and self._timeout == 0:
+            raise BlockingIOError(errno.EWOULDBLOCK, "SSL operation would block")
         return ret if ret is not None else b""
 
     recv = read

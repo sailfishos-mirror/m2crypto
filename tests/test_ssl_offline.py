@@ -109,6 +109,24 @@ class ErrorQueueTestCase(unittest.TestCase):
 
 
 class ConnectionTestCase(unittest.TestCase):
+    def test_nonblocking_io_reports_would_block(self):
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        conn.setblocking(0)
+        try:
+            with patch.object(m2, "ssl_read", return_value=None):
+                with self.assertRaises(BlockingIOError):
+                    conn.read(1)
+            with patch.object(m2, "ssl_write", return_value=-1):
+                with self.assertRaises(BlockingIOError):
+                    conn.write(b"data")
+            with patch.object(m2, "ssl_read", return_value=None):
+                with self.assertRaises(BlockingIOError):
+                    conn.recv_into(bytearray(8))
+        finally:
+            conn.close()
+            ctx.close()
+
     def test_recv_into_work_is_bounded_by_record(self):
         ctx = SSL.Context()
         conn = SSL.Connection(ctx)

@@ -591,6 +591,8 @@ static void ssl_handle_error(int ssl_err, int ret) {
                 m2_PyErr_SetString_from_openssl_error(_ssl_err, err);
             else if (ret == 0)
                 PyErr_SetString(_ssl_err, "unexpected eof");
+            else if (ret == -1 && (errno == EAGAIN || errno == EWOULDBLOCK))
+                PyErr_SetString(_ssl_timeout_err, "The operation timed out");
             else if (ret == -1)
                 PyErr_SetFromErrno(_ssl_err);
             else
@@ -788,10 +790,15 @@ PyObject *ssl_accept(SSL *ssl, double timeout) {
             case SSL_ERROR_WANT_READ:
                 // Handshake needs more I/O
 
-                if (!has_timeout) {
-                    // Non-blocking mode (timeout <= 0)
-                    // Return 0 to indicate "try again later"
+                if (timeout == 0) {
+                    // Non-blocking mode; return 0 to indicate that the
+                    // handshake needs another I/O attempt.
                     obj = PyLong_FromLong(0L);
+                    goto done;
+                }
+                if (timeout < 0) {
+                    PyErr_SetString(_ssl_timeout_err, "The operation timed out");
+                    obj = NULL;
                     goto done;
                 } else {
                     // Blocking mode with timeout
@@ -811,6 +818,8 @@ PyObject *ssl_accept(SSL *ssl, double timeout) {
 
             case SSL_ERROR_SSL:      // SSL library error
             case SSL_ERROR_SYSCALL:  // System call error (I/O, EOF)
+                if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+                    continue;
                 ssl_handle_error(ssl_err, r); // Sets the Python exception
                 obj = NULL;
                 goto done;
@@ -833,8 +842,10 @@ PyObject *ssl_connect(SSL *ssl, double timeout) {
     int r, ssl_err;
     struct timeval tv;
 
-    if (timeout > 0)
-        gettimeofday(&tv, NULL);
+    if (timeout > 0 && gettimeofday(&tv, NULL) != 0) {
+        PyErr_SetFromErrno(PyExc_OSError);
+        return NULL;
+    }
  again:
     Py_BEGIN_ALLOW_THREADS
     ERR_clear_error();
@@ -854,8 +865,13 @@ PyObject *ssl_connect(SSL *ssl, double timeout) {
             break;
         case SSL_ERROR_WANT_WRITE:
         case SSL_ERROR_WANT_READ:
-            if (timeout <= 0) {
+            if (timeout == 0) {
                 obj = PyLong_FromLong((long)0);
+                break;
+            }
+            if (timeout < 0) {
+                PyErr_SetString(_ssl_timeout_err, "The operation timed out");
+                obj = NULL;
                 break;
             }
             if (ssl_sleep_with_timeout(ssl, &tv, timeout, ssl_err) == 0)
@@ -864,6 +880,8 @@ PyObject *ssl_connect(SSL *ssl, double timeout) {
             break;
         case SSL_ERROR_SSL:
         case SSL_ERROR_SYSCALL:
+            if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+                goto again;
             ssl_handle_error(ssl_err, r);
             obj = NULL;
             break;
@@ -929,9 +947,15 @@ PyObject *ssl_read(SSL *ssl, int num, double timeout) {
                 case SSL_ERROR_WANT_WRITE:
                 case SSL_ERROR_WANT_READ:
                 case SSL_ERROR_WANT_X509_LOOKUP:
-                    if (timeout <= 0) {
+                    if (timeout == 0) {
                         Py_INCREF(Py_None);
                         obj = Py_None;
+                        goto cleanup;
+                    }
+                    if (timeout < 0) {
+                        PyErr_SetString(_ssl_timeout_err,
+                                        "The operation timed out");
+                        obj = NULL;
                         goto cleanup;
                     }
 
@@ -948,6 +972,8 @@ PyObject *ssl_read(SSL *ssl, int num, double timeout) {
                  * be called. */
                 case SSL_ERROR_SSL:
                 case SSL_ERROR_SYSCALL:
+                    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+                        continue;
                     ssl_handle_error(ssl_err, r);
                     obj = NULL;
                     goto cleanup;
@@ -996,12 +1022,16 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
         return NULL;
     }
 
+ again:
     ERR_clear_error(); // Clear OpenSSL error queue before the call
 
     Py_BEGIN_ALLOW_THREADS
     r = SSL_read(ssl, buf, num);
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
+
+    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+        goto again;
 
     switch (ssl_err) {
         case SSL_ERROR_NONE:
@@ -1035,7 +1065,10 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
         case SSL_ERROR_SYSCALL:
             // System call error (I/O, EOF)
             err_code = ERR_get_error(); // Check OpenSSL queue first
-            if (err_code != 0) {
+            if (r == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                Py_INCREF(Py_None);
+                obj = Py_None;
+            } else if (err_code != 0) {
                  m2_PyErr_SetString_from_openssl_error(_ssl_err, err_code);
             } else if (r == 0) {
                 // Unexpected EOF reported as SYSCALL
@@ -1074,8 +1107,11 @@ int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
         return -1;
     }
 
-    if (timeout > 0)
-        gettimeofday(&tv, NULL);
+    if (timeout > 0 && gettimeofday(&tv, NULL) != 0) {
+        m2_PyBuffer_Release(blob, &buf);
+        PyErr_SetFromErrno(PyExc_OSError);
+        return -1;
+    }
  again:
     Py_BEGIN_ALLOW_THREADS
     ERR_clear_error();
@@ -1092,7 +1128,12 @@ int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
         case SSL_ERROR_WANT_WRITE:
         case SSL_ERROR_WANT_READ:
         case SSL_ERROR_WANT_X509_LOOKUP:
-            if (timeout <= 0) {
+            if (timeout == 0) {
+                ret = -1;
+                break;
+            }
+            if (timeout < 0) {
+                PyErr_SetString(_ssl_timeout_err, "The operation timed out");
                 ret = -1;
                 break;
             }
@@ -1102,6 +1143,8 @@ int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
             break;
         case SSL_ERROR_SSL:
         case SSL_ERROR_SYSCALL:
+            if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+                goto again;
             ssl_handle_error(ssl_err, r);
         default:
             ret = -1;
@@ -1130,11 +1173,15 @@ int ssl_write_nbio(SSL *ssl, PyObject *blob) {
          return 0; // Successfully wrote 0 bytes
     }
 
+ again:
     ERR_clear_error();
     Py_BEGIN_ALLOW_THREADS
     r = SSL_write(ssl, buf.buf, buf.len);
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
+
+    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+        goto again;
 
     switch (ssl_err) {
         case SSL_ERROR_NONE:
@@ -1169,7 +1216,9 @@ int ssl_write_nbio(SSL *ssl, PyObject *blob) {
         case SSL_ERROR_SYSCALL:
             // System call error (I/O, EOF)
             err_code = ERR_get_error();
-            if (err_code != 0) {
+            if (r == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                ret = -1;
+            } else if (err_code != 0) {
                  m2_PyErr_SetString_from_openssl_error(_ssl_err, err_code);
             } else if (r == 0) {
                 // Write returned 0, reported as SYSCALL - unexpected EOF/closure?

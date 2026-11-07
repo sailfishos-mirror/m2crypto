@@ -1,6 +1,10 @@
 Unreleased
 ----------
 
+- Treat TLS WANT results according to blocking, timed and nonblocking
+  modes; report socket timeouts and EINTR retries instead of EOF or
+  silent write failure.
+
 - Return owned copies from X509 certificate and CRL time getters so
   later setters or parent destruction cannot invalidate existing values.
 

@@ -1497,6 +1497,25 @@ class HttpsClientTimeoutTestCase(unittest.TestCase):
         self.assertIsInstance(exc.exception.reason, SSL.SSLTimeoutError)
 
 
+class SSLSocketTimeoutConnectTestCase(unittest.TestCase):
+    """Socket-level read timeouts must not report an unfinished handshake as success."""
+
+    def test_read_timeout_during_handshake_raises(self):
+        listener = socket.socket()
+        listener.bind((srv_bind_host, 0))
+        listener.listen(1)
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        try:
+            conn.set_socket_read_timeout(SSL.timeout(1))
+            with self.assertRaises(SSL.SSLTimeoutError):
+                conn.connect(listener.getsockname())
+        finally:
+            conn.close()
+            ctx.close()
+            listener.close()
+
+
 class Urllib2TEChunkedSSLClientTestCase(BaseSSLClientTestCase):
     """Test a response with "Transfer-Encoding: chunked"."""
 
@@ -1749,6 +1768,9 @@ def suite():
         unittest.TestLoader().loadTestsFromTestCase(Urllib2TEChunkedSSLClientTestCase)
     )
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(MiscSSLClientTestCase))
+    suite.addTest(
+        unittest.TestLoader().loadTestsFromTestCase(SSLSocketTimeoutConnectTestCase)
+    )
     suite.addTest(
         unittest.TestLoader().loadTestsFromTestCase(HttpsClientTimeoutTestCase)
     )

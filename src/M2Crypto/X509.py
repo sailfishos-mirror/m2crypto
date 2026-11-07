@@ -334,13 +334,19 @@ class X509_Name_Entry(object):
     X509 Name Entry
     """
 
-    def __init__(self, x509_name_entry: C.X509_NAME_ENTRY, _pyfree: int = 0) -> None:
+    def __init__(
+        self,
+        x509_name_entry: C.X509_NAME_ENTRY,
+        _pyfree: int = 0,
+        _owner: Optional["X509_Name"] = None,
+    ) -> None:
         """
         :param x509_name_entry: this should be OpenSSL X509_NAME_ENTRY binary
         :param _pyfree:
         """
         self.x509_name_entry = x509_name_entry
         self._pyfree = _pyfree
+        self._owner = _owner
 
     def __del__(self) -> None:
         if getattr(self, "_pyfree", 0):
@@ -445,6 +451,8 @@ class X509_Name(object):
         else:
             self.x509_name = m2.x509_name_new()
             self._pyfree = 1
+        self._parent: Optional[Any] = None
+        self._parent_setter: Optional[str] = None
 
     def __del__(self) -> None:
         if getattr(self, "_pyfree", 0):
@@ -478,11 +486,44 @@ class X509_Name(object):
     def __getitem__(self, idx: int) -> X509_Name_Entry:
         if not 0 <= idx < len(self):
             raise IndexError("index out of range")
-        return X509_Name_Entry(m2.x509_name_get_entry(self.x509_name, idx), _pyfree=0)
+        return X509_Name_Entry(
+            m2.x509_name_get_entry(self.x509_name, idx), _pyfree=0, _owner=self
+        )
 
     def __iter__(self) -> Iterator[X509_Name_Entry]:
         for i in range(len(self)):
             yield self[i]
+
+    def _bind_parent(self, parent: Any, setter: str) -> "X509_Name":
+        self._parent = parent
+        self._parent_setter = setter
+        return self
+
+    def _sync_parent(self) -> None:
+        parent = self._parent
+        setter_name = self._parent_setter
+        if parent is not None and setter_name is not None:
+            setter = getattr(parent, setter_name)
+            if setter(self) != 1:
+                raise X509Error(Err.get_error())
+
+    def _entry_at(self, idx: int) -> C.X509_NAME_ENTRY:
+        entry = m2.x509_name_get_entry(self.x509_name, idx)
+        if entry is None:
+            raise IndexError("index out of range")
+        return entry
+
+    def _replace_entry_data(self, idx: int, type: int, data: bytes) -> int:
+        ret = m2.x509_name_replace_entry_data(self.x509_name, idx, type, data)
+        if ret:
+            self._sync_parent()
+        return ret
+
+    def _replace_entry_object(self, idx: int, obj: C.ASN1_Object) -> int:
+        ret = m2.x509_name_replace_entry_object(self.x509_name, idx, obj)
+        if ret:
+            self._sync_parent()
+        return ret
 
     def _ptr(self) -> C.X509_NAME:
         return self.x509_name
@@ -538,6 +579,7 @@ class X509_Name(object):
                     field, err_lib, err_func, err_reason
                 )
             )
+        self._sync_parent()
         return ret
 
     def entry_count(self) -> int:
@@ -583,6 +625,15 @@ class X509_Name(object):
     def as_hash(self) -> int:
         assert m2.x509_name_type_check(self.x509_name), "'x509_name' type error"
         return m2.x509_name_hash(self.x509_name)
+
+
+def _x509_name_copy(name_ptr: Optional[C.X509_NAME]) -> X509_Name:
+    if name_ptr is None:
+        raise X509Error("certificate name is unavailable")
+    name_copy = m2.x509_name_dup(name_ptr)
+    if name_copy is None:
+        raise X509Error(Err.get_error())
+    return X509_Name(name_copy, _pyfree=1)
 
 
 class X509(object):
@@ -743,7 +794,10 @@ class X509(object):
         return m2.x509_set_pubkey(self.x509, pkey.pkey)
 
     def get_issuer(self) -> X509_Name:
-        return X509_Name(m2.x509_get_issuer_name(self.x509), _pyfree=0)
+        """Return a mutable issuer-name view whose edits update this certificate."""
+        return _x509_name_copy(m2.x509_get_issuer_name(self.x509))._bind_parent(
+            self, "set_issuer_name"
+        )
 
     def set_issuer(self, name: X509_Name) -> int:
         return m2.x509_set_issuer_name(self.x509, name._ptr())
@@ -751,7 +805,10 @@ class X509(object):
     set_issuer_name = set_issuer
 
     def get_subject(self) -> X509_Name:
-        return X509_Name(m2.x509_get_subject_name(self.x509), _pyfree=0)
+        """Return a mutable subject-name view whose edits update this certificate."""
+        return _x509_name_copy(m2.x509_get_subject_name(self.x509))._bind_parent(
+            self, "set_subject_name"
+        )
 
     def set_subject_name(self, name: X509_Name) -> int:
         """
@@ -1533,7 +1590,10 @@ class Request(object):
         return m2.x509_req_set_pubkey(self.req, pkey.pkey)
 
     def get_subject(self) -> X509_Name:
-        return X509_Name(m2.x509_req_get_subject_name(self.req), _pyfree=0)
+        """Return a mutable subject-name view whose edits update this request."""
+        return _x509_name_copy(m2.x509_req_get_subject_name(self.req))._bind_parent(
+            self, "set_subject_name"
+        )
 
     def set_subject_name(self, name: X509_Name) -> int:
         """
@@ -1714,7 +1774,7 @@ class CRL(object):
         so does the underlying X509_Name of the issuer
         """
         crl_issuer_x509_name = m2.x509_crl_get_issuer(self.crl)
-        return X509_Name(crl_issuer_x509_name)
+        return _x509_name_copy(crl_issuer_x509_name)
 
     def get_lastUpdate(self):
         """

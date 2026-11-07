@@ -163,6 +163,8 @@ extern X509_EXTENSION *X509_get_ext(X509 *, int);
 extern int X509V3_EXT_print(BIO *, X509_EXTENSION *, unsigned long, int);
 
 %rename(x509_name_new) X509_NAME_new;
+%rename(x509_name_dup) X509_NAME_dup;
+extern X509_NAME *X509_NAME_dup(const X509_NAME *);
 extern X509_NAME *X509_NAME_new( void );
 %rename(x509_name_free) X509_NAME_free;
 extern void X509_NAME_free(X509_NAME *);

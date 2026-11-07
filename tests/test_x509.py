@@ -10,6 +10,7 @@ Author: Heikki Toivonen
 """
 
 import base64
+import gc
 import logging
 import os
 import platform
@@ -646,6 +647,18 @@ class X509TestCase(unittest.TestCase):
                 X509.load_crl("tests/__init__.py")
         except SystemError:
             pass
+
+    def test_name_and_entry_outlive_parent_certificate(self):
+        cert = X509.load_cert("tests/x509.pem")
+        name = cert.get_subject()
+        entry = name[0]
+        expected = entry.get_data().as_text()
+
+        del cert, name
+        gc.collect()
+
+        self.assertEqual(entry.get_data().as_text(), expected)
+        self.assertTrue(entry._owner.as_text())
 
     def test_encrypted_pem_header(self):
         # A PEM block with the legacy encryption headers must be rejected

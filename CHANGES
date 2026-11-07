@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Return detached copies from certificate, request and CRL name getters,
+  and keep name-entry parents alive while entries are used.
+
 - Keep each OpenSSL provider library context alive for the process so
   derived keys and certificates cannot outlive their context.
 

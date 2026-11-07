@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Invalidate X509 store-context wrappers after verification callbacks;
+  certificates returned by the callback are independent copies.
+
 - Treat password callback failures as PEM load failures and free any
   key OpenSSL returned while a callback exception was pending.
 

@@ -400,6 +400,29 @@ class CallbackIsolationTests(unittest.TestCase):
             self.assertIsNone(owner_ref())
             self.assertIsNone(callback_ref())
 
+    def test_store_context_is_invalidated_after_callback(self):
+        store = X509.X509_Store()
+        saved_contexts = []
+        saved_certs = []
+
+        def retain_context(ok, context):
+            saved_contexts.append(context)
+            cert = context.get_current_cert()
+            if cert is not None:
+                saved_certs.append(cert)
+            return 1
+
+        store.set_verify_cb(retain_context)
+        verification = X509.X509_Store_Context()
+        verification.init(store, X509.load_cert("tests/x509.pem"))
+        self.assertEqual(verification.verify_cert(), 1)
+        self.assertTrue(saved_contexts)
+        for callback_context in saved_contexts:
+            with self.assertRaises(X509.X509Error):
+                callback_context.get_error()
+        self.assertTrue(saved_certs)
+        self.assertIsNotNone(saved_certs[0].get_subject())
+
     def test_borrowed_store_policy_lives_with_context(self):
         ctx = SSL.Context()
         callback = mock.Mock(return_value=0)

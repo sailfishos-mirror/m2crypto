@@ -300,6 +300,19 @@ static PyObject *m2_store_context_object(X509_STORE_CTX *ctx) {
     return result;
 }
 
+static void m2_invalidate_store_context(PyObject *store)
+{
+    PyObject *type = NULL, *value = NULL, *traceback = NULL, *result;
+
+    PyErr_Fetch(&type, &value, &traceback);
+    result = PyObject_CallMethod(store, "_invalidate", "");
+    Py_XDECREF(result);
+    if (PyErr_Occurred())
+        PyErr_Clear();
+    if (type != NULL || value != NULL || traceback != NULL)
+        PyErr_Restore(type, value, traceback);
+}
+
 static int m2_call_verify(PyObject *callback, int ok, X509_STORE_CTX *ctx,
                           int allow_old_style) {
     PyObject *result = NULL, *store = NULL, *cert = NULL, *context = NULL;
@@ -337,6 +350,8 @@ static int m2_call_verify(PyObject *callback, int ok, X509_STORE_CTX *ctx,
             ret = value > 0;
     }
     Py_XDECREF(result);
+    if (store != NULL)
+        m2_invalidate_store_context(store);
     Py_XDECREF(store);
     Py_XDECREF(cert);
     Py_XDECREF(context);

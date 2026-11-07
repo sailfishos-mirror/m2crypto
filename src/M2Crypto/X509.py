@@ -1189,22 +1189,36 @@ class X509_Store_Context(object):
         :param x509_store_ctx: binary data for
               OpenSSL X509_STORE_CTX type
         """
+        self.ctx: Optional[C.X509_STORE_CTX]
         if x509_store_ctx is not None:
             self.ctx = x509_store_ctx
             self._pyfree = _pyfree
         else:
             self.ctx = m2.x509_store_ctx_new()
             self._pyfree = 1
+        self._valid = True
 
     @staticmethod
     def m2_x509_store_ctx_free(ctx: C.X509_STORE_CTX) -> None:
         m2.x509_store_ctx_free(ctx)
 
     def __del__(self) -> None:
-        if getattr(self, "_pyfree", 0):
-            self.m2_x509_store_ctx_free(self.ctx)
+        ctx = getattr(self, "ctx", None)
+        if getattr(self, "_pyfree", 0) and ctx is not None:
+            self.m2_x509_store_ctx_free(ctx)
+
+    def _invalidate(self) -> None:
+        """Invalidate a wrapper whose native context was callback-scoped."""
+        self.ctx = None
+        self._valid = False
+        self._store = None
+        self._cert = None
+        self._untrusted = None
+        self._crls = None
 
     def _ptr(self) -> C.X509_STORE_CTX:
+        if not getattr(self, "_valid", False) or self.ctx is None:
+            raise X509Error("X509 store context is no longer valid")
         return self.ctx
 
     def get_current_cert(self) -> Optional[X509]:
@@ -1215,22 +1229,25 @@ class X509_Store_Context(object):
                   rely on it being valid once the store context goes
                   away or is modified.
         """
-        cert_ptr = m2.x509_store_ctx_get_current_cert(self.ctx)
+        cert_ptr = m2.x509_store_ctx_get_current_cert(self._ptr())
         if cert_ptr is None:
             return None
-        return X509(cert_ptr, _pyfree=0)
+        cert_copy = m2.x509_dup(cert_ptr)
+        if cert_copy is None:
+            raise X509Error(Err.get_error())
+        return X509(cert_copy, _pyfree=1)
 
     def get_error(self) -> int:
         """
         Get error code.
         """
-        return m2.x509_store_ctx_get_error(self.ctx)
+        return m2.x509_store_ctx_get_error(self._ptr())
 
     def get_error_depth(self) -> int:
         """
         Get error depth.
         """
-        return m2.x509_store_ctx_get_error_depth(self.ctx)
+        return m2.x509_store_ctx_get_error_depth(self._ptr())
 
     def get1_chain(self) -> X509_Stack:
         """
@@ -1240,7 +1257,7 @@ class X509_Store_Context(object):
                  context goes away) stack of certificates in the
                  chain as X509_Stack.
         """
-        return X509_Stack(m2.x509_store_ctx_get1_chain(self.ctx), 1, 1)
+        return X509_Stack(m2.x509_store_ctx_get1_chain(self._ptr()), 1, 1)
 
     def init(self, store, cert, untrusted=None):
         """
@@ -1261,7 +1278,7 @@ class X509_Store_Context(object):
         if untrusted:
             assert isinstance(untrusted, X509_Stack)
             untrusted_ptr = untrusted._ptr()
-        ret = m2.x509_store_ctx_init(self.ctx, store._ptr(), cert._ptr(), untrusted_ptr)
+        ret = m2.x509_store_ctx_init(self._ptr(), store._ptr(), cert._ptr(), untrusted_ptr)
         if ret < 1:
             raise X509Error(Err.get_error())
         # X509_STORE_CTX_init() only borrows the pointers (no reference
@@ -1279,7 +1296,7 @@ class X509_Store_Context(object):
         @param crls: Stack of CRLs
         """
         assert isinstance(crls, CRL_Stack)
-        m2.x509_store_ctx_set0_crls(self.ctx, crls._ptr())
+        m2.x509_store_ctx_set0_crls(self._ptr(), crls._ptr())
         # set0: the context borrows the stack, keep its owner alive
         self._crls = crls
 
@@ -1287,7 +1304,7 @@ class X509_Store_Context(object):
         """
         Verify certificate
         """
-        return _verification_result(m2.x509_verify_cert(self.ctx))
+        return _verification_result(m2.x509_verify_cert(self._ptr()))
 
 
 def x509_store_default_cb(ok: int, ctx: C.X509_STORE_CTX) -> int:

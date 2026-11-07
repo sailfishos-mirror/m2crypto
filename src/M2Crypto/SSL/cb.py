@@ -62,7 +62,7 @@ def ssl_verify_callback_allow_unknown_ca(
     Callback that allows unknown CA errors.
     This version relies on a corrected SWIG typemap to receive a valid 'store' object.
     """
-    store_ptr = store.ctx
+    store_ptr = store._ptr()
     errnum = m2.x509_store_ctx_get_error(store_ptr)
 
     if errnum in unknown_issuer:

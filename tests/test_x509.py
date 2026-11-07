@@ -660,6 +660,30 @@ class X509TestCase(unittest.TestCase):
         gc.collect()
         self.assertEqual(str(not_before), original)
 
+    def test_name_entry_edit_invalidates_cached_der(self):
+        name = X509.X509_Name()
+        name.CN = "before"
+        entry = name[0]
+
+        self.assertEqual(entry.set_data(b"after"), 1)
+        self.assertEqual(name.CN, "after")
+        self.assertEqual(entry.get_data().as_text(), "after")
+
+        expected = X509.X509_Name()
+        expected.CN = "after"
+        self.assertEqual(name.as_der(), expected.as_der())
+
+        multivalued = X509.X509_Name()
+        multivalued.add_entry_by_txt("O", ASN1.MBSTRING_ASC, b"Org", -1, -1, 0)
+        multivalued.add_entry_by_txt("OU", ASN1.MBSTRING_ASC, b"Unit", -1, -1, -1)
+        multivalued[1].set_data(b"Other")
+        expected_multivalued = X509.X509_Name()
+        expected_multivalued.add_entry_by_txt("O", ASN1.MBSTRING_ASC, b"Org", -1, -1, 0)
+        expected_multivalued.add_entry_by_txt(
+            "OU", ASN1.MBSTRING_ASC, b"Other", -1, -1, -1
+        )
+        self.assertEqual(multivalued.as_der(), expected_multivalued.as_der())
+
     def test_name_and_entry_outlive_parent_certificate(self):
         cert = X509.load_cert("tests/x509.pem")
         name = cert.get_subject()

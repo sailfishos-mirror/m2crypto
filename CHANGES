@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Replace X509 name entries through X509_NAME APIs so edits invalidate
+  the cached encoding while preserving entry order and RDN grouping.
+
 - Run TLS server handshakes in request workers with a per-connection
   timeout so silent clients do not stall the accept loop.
 

@@ -213,15 +213,103 @@ extern ASN1_OBJECT *X509_NAME_ENTRY_get_object(X509_NAME_ENTRY *);
 extern ASN1_STRING *X509_NAME_ENTRY_get_data(X509_NAME_ENTRY *);
 
 %inline %{
-int x509_name_entry_set_data(X509_NAME_ENTRY *ne, int type, PyObject *data) {
-    Py_buffer buf;
-    if (m2_PyObject_GetBuffer(data, &buf, PyBUF_SIMPLE) == -1) {
+static int x509_name_replace_entry(X509_NAME *name, int idx,
+                                   const ASN1_OBJECT *obj, int type,
+                                   const unsigned char *data, int len)
+{
+    X509_NAME_ENTRY *old, *previous, *next, *replacement, *removed;
+    int count, set = 0;
+
+    count = X509_NAME_entry_count(name);
+    if (idx < 0 || idx >= count || (old = X509_NAME_get_entry(name, idx)) == NULL) {
+        PyErr_SetString(PyExc_IndexError, "X509 name entry index is invalid");
         return 0;
     }
-    int ret = X509_NAME_ENTRY_set_data(ne, type, (const unsigned char *)buf.buf, buf.len);
+    if (idx > 0) {
+        previous = X509_NAME_get_entry(name, idx - 1);
+        if (previous != NULL && X509_NAME_ENTRY_set(previous) == X509_NAME_ENTRY_set(old))
+            set = -1;
+    }
+    if (set == 0 && idx + 1 < count) {
+        next = X509_NAME_get_entry(name, idx + 1);
+        if (next != NULL && X509_NAME_ENTRY_set(next) == X509_NAME_ENTRY_set(old))
+            set = 1;
+    }
+
+    replacement = X509_NAME_ENTRY_create_by_OBJ(NULL, obj, type, data, len);
+    if (replacement == NULL) {
+        m2_PyErr_Msg(PyExc_RuntimeError);
+        return 0;
+    }
+    if (!X509_NAME_add_entry(name, replacement, idx, set)) {
+        X509_NAME_ENTRY_free(replacement);
+        m2_PyErr_Msg(PyExc_RuntimeError);
+        return 0;
+    }
+    X509_NAME_ENTRY_free(replacement);
+
+    removed = X509_NAME_delete_entry(name, idx + 1);
+    if (removed == NULL) {
+        replacement = X509_NAME_delete_entry(name, idx);
+        X509_NAME_ENTRY_free(replacement);
+        PyErr_SetString(PyExc_RuntimeError, "Could not replace X509 name entry");
+        return 0;
+    }
+    X509_NAME_ENTRY_free(removed);
+    return 1;
+}
+
+int x509_name_replace_entry_data(X509_NAME *name, int idx, int type,
+                                 PyObject *data) {
+    Py_buffer buf;
+    X509_NAME_ENTRY *entry;
+    ASN1_OBJECT *obj;
+    int ret;
+
+    if (m2_PyObject_GetBufferInt(data, &buf, PyBUF_SIMPLE) == -1)
+        return 0;
+    entry = X509_NAME_get_entry(name, idx);
+    if (entry == NULL) {
+        m2_PyBuffer_Release(data, &buf);
+        PyErr_SetString(PyExc_IndexError, "X509 name entry index is invalid");
+        return 0;
+    }
+    obj = X509_NAME_ENTRY_get_object(entry);
+    ret = x509_name_replace_entry(name, idx, obj, type,
+                                  (const unsigned char *)buf.buf, (int)buf.len);
     m2_PyBuffer_Release(data, &buf);
     return ret;
-  }
+}
+
+int x509_name_replace_entry_object(X509_NAME *name, int idx,
+                                   ASN1_OBJECT *obj) {
+    X509_NAME_ENTRY *entry = X509_NAME_get_entry(name, idx);
+    ASN1_STRING *data;
+
+    if (entry == NULL) {
+        PyErr_SetString(PyExc_IndexError, "X509 name entry index is invalid");
+        return 0;
+    }
+    data = X509_NAME_ENTRY_get_data(entry);
+    if (data == NULL) {
+        PyErr_SetString(PyExc_ValueError, "X509 name entry has no data");
+        return 0;
+    }
+    return x509_name_replace_entry(name, idx, obj, ASN1_STRING_type(data),
+                                   ASN1_STRING_get0_data(data),
+                                   ASN1_STRING_length(data));
+}
+
+int x509_name_entry_set_data(X509_NAME_ENTRY *ne, int type, PyObject *data) {
+    Py_buffer buf;
+    int ret;
+    if (m2_PyObject_GetBufferInt(data, &buf, PyBUF_SIMPLE) == -1)
+        return 0;
+    ret = X509_NAME_ENTRY_set_data(ne, type,
+                                   (const unsigned char *)buf.buf, (int)buf.len);
+    m2_PyBuffer_Release(data, &buf);
+    return ret;
+}
 %}
 
 %rename(x509_req_new) X509_REQ_new;

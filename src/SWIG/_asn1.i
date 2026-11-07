@@ -32,6 +32,8 @@ extern ASN1_OBJECT *d2i_ASN1_OBJECT( ASN1_OBJECT **, const unsigned char **, lon
 extern ASN1_BIT_STRING *ASN1_BIT_STRING_new( void );
 
 %rename(asn1_string_new) ASN1_STRING_new;
+%rename(asn1_string_dup) ASN1_STRING_dup;
+extern ASN1_STRING *ASN1_STRING_dup(const ASN1_STRING *);
 extern ASN1_STRING *ASN1_STRING_new( void );
 %rename(asn1_string_free) ASN1_STRING_free;
 extern void ASN1_STRING_free( ASN1_STRING *);

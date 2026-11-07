@@ -339,6 +339,7 @@ class X509_Name_Entry(object):
         x509_name_entry: C.X509_NAME_ENTRY,
         _pyfree: int = 0,
         _owner: Optional["X509_Name"] = None,
+        _index: Optional[int] = None,
     ) -> None:
         """
         :param x509_name_entry: this should be OpenSSL X509_NAME_ENTRY binary
@@ -347,12 +348,15 @@ class X509_Name_Entry(object):
         self.x509_name_entry = x509_name_entry
         self._pyfree = _pyfree
         self._owner = _owner
+        self._index = _index
 
     def __del__(self) -> None:
         if getattr(self, "_pyfree", 0):
             m2.x509_name_entry_free(self.x509_name_entry)
 
     def _ptr(self) -> C.X509_NAME_ENTRY:
+        if self._owner is not None and self._index is not None:
+            return self._owner._entry_at(self._index)
         return self.x509_name_entry
 
     def set_object(self, asn1obj: ASN1.ASN1_Object) -> int:
@@ -362,7 +366,9 @@ class X509_Name_Entry(object):
         :param asn1obj:
         :return: 0 on failure, 1 on success
         """
-        return m2.x509_name_entry_set_object(self.x509_name_entry, asn1obj._ptr())
+        if self._owner is not None and self._index is not None:
+            return self._owner._replace_entry_object(self._index, asn1obj._ptr())
+        return m2.x509_name_entry_set_object(self._ptr(), asn1obj._ptr())
 
     def set_data(self, data: bytes, type: int = ASN1.MBSTRING_ASC) -> int:
         """
@@ -371,7 +377,9 @@ class X509_Name_Entry(object):
         :param data: data in a binary form to be set
         :return: 0 on failure, 1 on success
         """
-        return m2.x509_name_entry_set_data(self.x509_name_entry, type, data)
+        if self._owner is not None and self._index is not None:
+            return self._owner._replace_entry_data(self._index, type, data)
+        return m2.x509_name_entry_set_data(self._ptr(), type, data)
 
     def get_object(self) -> ASN1.ASN1_Object:
         """
@@ -380,14 +388,16 @@ class X509_Name_Entry(object):
         :return: a copy of the field name; set_object() frees the one
                  stored in the entry, so it must not be handed out.
         """
-        obj_ptr = m2.obj_dup(m2.x509_name_entry_get_object(self.x509_name_entry))
+        obj_ptr = m2.obj_dup(m2.x509_name_entry_get_object(self._ptr()))
         if obj_ptr is None:
             raise X509Error(Err.get_error())
         return ASN1.ASN1_Object(obj_ptr, _pyfree=1)
 
     def get_data(self) -> ASN1.ASN1_String:
-        str_ptr = m2.x509_name_entry_get_data(self.x509_name_entry)
-        return ASN1.ASN1_String(str_ptr, _pyfree=0)
+        str_ptr = m2.asn1_string_dup(m2.x509_name_entry_get_data(self._ptr()))
+        if str_ptr is None:
+            raise X509Error(Err.get_error())
+        return ASN1.ASN1_String(str_ptr, _pyfree=1)
 
     def create_by_txt(
         self, field: str, type: int, entry: bytes, length: int
@@ -400,7 +410,7 @@ class X509_Name_Entry(object):
         as written.
         """
         x509_name_entry = m2.x509_name_entry_create_by_txt(
-            self.x509_name_entry, field, type, entry, length
+            self._ptr(), field, type, entry, length
         )
         return X509_Name_Entry(x509_name_entry, _pyfree=1)
 
@@ -487,7 +497,10 @@ class X509_Name(object):
         if not 0 <= idx < len(self):
             raise IndexError("index out of range")
         return X509_Name_Entry(
-            m2.x509_name_get_entry(self.x509_name, idx), _pyfree=0, _owner=self
+            m2.x509_name_get_entry(self.x509_name, idx),
+            _pyfree=0,
+            _owner=self,
+            _index=idx,
         )
 
     def __iter__(self) -> Iterator[X509_Name_Entry]:
@@ -1340,7 +1353,9 @@ class X509_Store_Context(object):
         if untrusted:
             assert isinstance(untrusted, X509_Stack)
             untrusted_ptr = untrusted._ptr()
-        ret = m2.x509_store_ctx_init(self._ptr(), store._ptr(), cert._ptr(), untrusted_ptr)
+        ret = m2.x509_store_ctx_init(
+            self._ptr(), store._ptr(), cert._ptr(), untrusted_ptr
+        )
         if ret < 1:
             raise X509Error(Err.get_error())
         # X509_STORE_CTX_init() only borrows the pointers (no reference

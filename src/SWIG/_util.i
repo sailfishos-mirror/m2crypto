@@ -41,14 +41,25 @@ PyObject *util_hex_to_string(PyObject *blob) {
 PyObject *util_string_to_hex(PyObject *blob) {
     PyObject *obj;
     unsigned char *ret;
+    char *tmp;
     long len;
     Py_buffer buf;
 
-    if (m2_PyObject_GetBuffer(blob, &buf, PyBUF_SIMPLE) == -1)
+    if (m2_PyObject_GetBufferInt(blob, &buf, PyBUF_SIMPLE) == -1)
         return NULL;
 
-    len = buf.len;
-    ret = string_to_hex((char *)buf.buf, &len);
+    /* string_to_hex() requires a NUL-terminated input string. */
+    tmp = PyMem_Malloc((size_t)buf.len + 1);
+    if (tmp == NULL) {
+        PyErr_SetString(PyExc_MemoryError, "util_string_to_hex: tmp buffer");
+        m2_PyBuffer_Release(blob, &buf);
+        return NULL;
+    }
+    memcpy(tmp, buf.buf, (size_t)buf.len);
+    tmp[buf.len] = '\0';
+
+    ret = string_to_hex(tmp, &len);
+    PyMem_Free(tmp);
     if (ret == NULL) {
         m2_PyErr_Msg(_util_err);
         m2_PyBuffer_Release(blob, &buf);

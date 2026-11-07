@@ -22,6 +22,12 @@ class UtilTestCase(unittest.TestCase):
         self.assertEqual(util.passphrase_callback(False), b"qwerty")
         mocked_getpass.assert_called_once_with("Enter passphrase:")
 
+    def test_string_to_hex_non_nul_terminated(self):
+        data = bytearray(b"41424344" + b"45464748")
+        view = memoryview(data)[:8]
+        self.assertEqual(m2.util_string_to_hex(view), b"ABCD")
+        self.assertEqual(m2.util_string_to_hex(bytes(view)), b"ABCD")
+
     def test_time_t_bits(self):
         # Test m2.time_t_bits() returns valid values (32 or 64) and handles edge cases
         bit32 = m2.time_t_bits()

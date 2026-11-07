@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Terminate buffers before passing them to OpenSSL's hex parser, avoiding
+  out-of-bounds reads from non-NUL-terminated inputs.
+
 - Treat ``weak_crypto=False`` and ``weak_crypto=0`` like the default,
   disabling legacy protocols. Pass ``weak_crypto=1`` to enable them.
 

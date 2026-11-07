@@ -1098,6 +1098,10 @@ PyObject *pkey_get_modulus(EVP_PKEY *pkey)
     switch (EVP_PKEY_base_id(pkey)) {
         case EVP_PKEY_RSA:
             rsa = EVP_PKEY_get1_RSA(pkey);
+            if (!rsa) {
+                m2_PyErr_Msg(_evp_err);
+                return NULL;
+            }
 
             bio = BIO_new(BIO_s_mem());
             if (!bio) {
@@ -1126,6 +1130,10 @@ PyObject *pkey_get_modulus(EVP_PKEY *pkey)
 
         case EVP_PKEY_DSA:
             dsa = EVP_PKEY_get1_DSA(pkey);
+            if (!dsa) {
+                m2_PyErr_Msg(_evp_err);
+                return NULL;
+            }
 
             bio = BIO_new(BIO_s_mem());
             if (!bio) {

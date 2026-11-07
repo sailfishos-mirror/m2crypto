@@ -337,6 +337,24 @@ class EVPTestCase(unittest.TestCase):
         self.assertGreater(len(mod), 0, mod)
         self.assertEqual(len(mod.strip(b"0123456789ABCDEF")), 0)
 
+    def test_get_modulus_dsa_negative_pub_key(self):
+        # DSA public key with a negative public value (y = -2). It
+        # loads without error, but OpenSSL 3 refuses to export it as a
+        # legacy DSA object, so EVP_PKEY_get1_DSA() returns NULL and
+        # get_modulus() used to dereference it.
+        pkey = EVP.load_key_string_pubkey(
+            b"-----BEGIN PUBLIC KEY-----\n"
+            b"MBwwFAYHKoZIzjgEATAJAgEXAgELAgEEAwQAAgH+\n"
+            b"-----END PUBLIC KEY-----\n"
+        )
+        try:
+            mod = pkey.get_modulus()
+        except EVP.EVPError:
+            pass
+        else:
+            # Older OpenSSL keeps the legacy key and prints the value.
+            self.assertEqual(mod, b"-2")
+
     def test_verify_final(self):
         from M2Crypto import X509
 

@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Raise EVPError when a legacy RSA or DSA key cannot be exported to read
+  its modulus, rather than dereferencing a NULL key.
+
 - Allocate a full cipher block of output space for each EVP cipher update,
   including padded decryption.
 

@@ -485,7 +485,7 @@ class Connection:
         else:
             self._timeout = 0.0
 
-    def settimeout(self, timeout: float) -> None:
+    def settimeout(self, timeout: Optional[float]) -> None:
         """Set this connection's underlying socket's timeout to _timeout_."""
         self.socket.settimeout(timeout)
         if timeout is None:

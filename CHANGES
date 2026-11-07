@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Honour urllib HTTPS request timeouts during connection setup and TLS
+  handshakes instead of allowing a silent server to block indefinitely.
+
 - Terminate buffers before passing them to OpenSSL's hex parser, avoiding
   out-of-bounds reads from non-NUL-terminated inputs.
 

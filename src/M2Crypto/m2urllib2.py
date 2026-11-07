@@ -125,6 +125,7 @@ class HTTPSHandler(AbstractHTTPHandler):  # type: ignore [no-redef]
                 host=host,
                 ssl_context=self.ctx,
                 ssl_conn_cls=self._ssl_conn_cls,
+                timeout=req.timeout,
             )
         else:
             request_uri = req.selector
@@ -133,6 +134,7 @@ class HTTPSHandler(AbstractHTTPHandler):  # type: ignore [no-redef]
                 host=host,
                 ssl_context=self.ctx,
                 ssl_conn_cls=self._ssl_conn_cls,
+                timeout=req.timeout,
             )
 
         # The parent class has this attribute, mypy is just confused.

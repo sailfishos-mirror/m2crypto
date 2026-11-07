@@ -1384,6 +1384,27 @@ class SSLReadTimeoutTestCase(unittest.TestCase):
             ctx.close()
 
 
+class HttpsClientTimeoutTestCase(unittest.TestCase):
+    """HTTPS clients must honour the timeout supplied by the caller."""
+
+    def setUp(self):
+        self.server = socket.socket()
+        self.server.bind((srv_bind_host, 0))
+        self.server.listen(1)
+        self.ctx = SSL.Context()
+
+    def tearDown(self):
+        self.ctx.close()
+        self.server.close()
+
+    def test_urllib2_timeout(self):
+        opener = m2urllib2.build_opener(self.ctx)
+        url = "https://%s:%d/" % (srv_bind_host, self.server.getsockname()[1])
+        with self.assertRaises(m2urllib2.URLError) as exc:
+            opener.open(url, timeout=0.2)
+        self.assertIsInstance(exc.exception.reason, SSL.SSLTimeoutError)
+
+
 class Urllib2TEChunkedSSLClientTestCase(BaseSSLClientTestCase):
     """Test a response with "Transfer-Encoding: chunked"."""
 
@@ -1602,6 +1623,9 @@ def suite():
         unittest.TestLoader().loadTestsFromTestCase(Urllib2TEChunkedSSLClientTestCase)
     )
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(MiscSSLClientTestCase))
+    suite.addTest(
+        unittest.TestLoader().loadTestsFromTestCase(HttpsClientTimeoutTestCase)
+    )
     try:
         import M2Crypto.SSL.TwistedProtocolWrapper as wrapper  # noqa
 

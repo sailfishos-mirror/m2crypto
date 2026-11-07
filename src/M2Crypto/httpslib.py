@@ -30,6 +30,7 @@ class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
         port: Optional[int] = None,
         strict: Optional[bool] = None,  # This parameter is ignored
         ssl_conn_cls: Type[SSL.Connection] = SSL.Connection,
+        timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,  # type: ignore[attr-defined]
         **ssl,
     ) -> None:
         """
@@ -41,6 +42,7 @@ class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
         :param strict: if switched on, it raises BadStatusLine to be
                        raised if the status line can't be parsed as
                        a valid HTTP/1.0 or 1.1 status line.
+        :param timeout: timeout for connecting, handshaking and I/O.
         :param ssl: dict with all remaining named real parameters of the
                     function. Specifically, ``ssl_context`` is expected
                     to be included with SSL.Context; if it is not
@@ -61,7 +63,7 @@ class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
             assert isinstance(self.ssl_ctx, SSL.Context), self.ssl_ctx
         except KeyError:
             self.ssl_ctx = SSL.Context()
-        HTTPConnection.__init__(self, host, port)
+        HTTPConnection.__init__(self, host, port, timeout=timeout)
 
     def set_tunnel(self, host, port=None, headers=None) -> None:
         """Reject stdlib tunnelling rather than authenticate the proxy as target."""
@@ -77,6 +79,8 @@ class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
             sock = None
             try:
                 sock = self._ssl_conn_cls(self.ssl_ctx, family=family)
+                if self.timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:  # type: ignore[attr-defined]
+                    sock.settimeout(self.timeout)
 
                 # set SNI server name since we know it at this point
                 sock.set_tlsext_host_name(self.host)

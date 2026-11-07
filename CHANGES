@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Allocate a full cipher block of output space for each EVP cipher update,
+  including padded decryption.
+
 - Reject line breaks in proxy CONNECT headers and invalid tunnel target
   hosts before writing the request.
 

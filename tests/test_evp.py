@@ -769,6 +769,28 @@ class CipherTestCase(unittest.TestCase):
                 unhexlify(""),
             )
 
+    def test_update_block_aligned_chunks(self):
+        # Decrypting a padded CBC stream in block-aligned chunks makes
+        # EVP_DecryptUpdate() emit the block it held back from the
+        # previous call in front of the new data, i.e. up to
+        # len(chunk) + block_size bytes; cipher_update() used to
+        # allocate one byte less than that.
+        key = b"\x01" * 16
+        iv = b"\x02" * 16
+        chunk = 4096
+        otxt = bytes(i % 251 for i in range(3 * chunk - 5))
+
+        enc = EVP.Cipher("aes_128_cbc", key, iv, 1)
+        ctxt = enc.update(otxt) + enc.final()
+        self.assertEqual(len(ctxt), 3 * chunk)
+
+        dec = EVP.Cipher("aes_128_cbc", key, iv, 0)
+        ptxt = b""
+        for i in range(0, len(ctxt), chunk):
+            ptxt += dec.update(ctxt[i : i + chunk])
+        ptxt += dec.final()
+        self.assertEqual(ptxt, otxt)
+
     def test_cipher_init_reinit(self):
         ctx = m2.cipher_ctx_new()
         try:

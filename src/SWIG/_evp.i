@@ -648,7 +648,11 @@ PyObject *cipher_update(EVP_CIPHER_CTX *ctx, PyObject *blob) {
     if (m2_PyObject_GetBuffer(blob, &buf, PyBUF_SIMPLE) == -1)
         return NULL;
 
-    if (!(obuf = PyMem_Malloc(buf.len + EVP_CIPHER_CTX_block_size(ctx) - 1))) {
+    /* EVP_DecryptUpdate() with padding enabled may hold back a full block
+     * from the previous call and emit it in front of this one, so the
+     * output needs room for inl + block_size bytes (EVP_EncryptUpdate()
+     * needs at most inl + block_size - 1). */
+    if (!(obuf = PyMem_Malloc(buf.len + EVP_CIPHER_CTX_block_size(ctx)))) {
         PyErr_SetString(PyExc_MemoryError, "cipher_update");
         m2_PyBuffer_Release(blob, &buf);
         return NULL;

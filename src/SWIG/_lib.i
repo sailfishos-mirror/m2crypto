@@ -346,8 +346,13 @@ static int m2_call_verify(PyObject *callback, int ok, X509_STORE_CTX *ctx,
     }
     if (result != NULL) {
         long value = PyLong_AsLong(result);
-        if (!PyErr_Occurred())
-            ret = value > 0;
+        if (!PyErr_Occurred()) {
+            if (value == 0 || value == 1)
+                ret = (int)value;
+            else
+                PyErr_SetString(PyExc_ValueError,
+                                "verification callback must return 0 or 1");
+        }
     }
     Py_XDECREF(result);
     if (store != NULL)

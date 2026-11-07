@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Treat verification callback results outside integer 0 or 1 as failures
+  in both TLS and X509 store verification.
+
 - Invalidate X509 store-context wrappers after verification callbacks;
   certificates returned by the callback are independent copies.
 

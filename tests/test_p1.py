@@ -488,6 +488,28 @@ class CallbackIsolationTests(unittest.TestCase):
             self.assertFalse(thread.is_alive())
         self.assertEqual(errors, [])
 
+    def test_invalid_callback_results_fail_closed(self):
+        for invalid in (None, "yes", -1, 2):
+            store = X509.X509_Store()
+            store.set_verify_cb(lambda ok, context: invalid)
+            verification = X509.X509_Store_Context()
+            verification.init(store, X509.load_cert("tests/x509.pem"))
+            try:
+                self.assertEqual(verification.verify_cert(), 0)
+            except (X509.X509Error, SystemError, TypeError, ValueError):
+                pass
+
+            ctx = SSL.Context()
+            ctx.set_verify(SSL.verify_peer, 9, lambda ok, context: invalid)
+            try:
+                try:
+                    connected = self._handshake(ctx)
+                except (SSL.SSLError, SystemError, TypeError, ValueError):
+                    connected = False
+                self.assertFalse(connected, "invalid callback return accepted")
+            finally:
+                ctx.close()
+
     def test_tls_context_isolation(self):
         strict, permissive = SSL.Context(), SSL.Context()
         reject, allow = mock.Mock(return_value=0), mock.Mock(return_value=1)

@@ -135,6 +135,7 @@ PyObject *bio_read(BIO *bio, int num) {
         return NULL;
     }
     Py_BEGIN_ALLOW_THREADS
+    ERR_clear_error();
     r = BIO_read(bio, buf, num);
     Py_END_ALLOW_THREADS
     if (r <= 0) {
@@ -162,6 +163,7 @@ PyObject *bio_gets(BIO *bio, int num) {
         return NULL;
     }
     Py_BEGIN_ALLOW_THREADS
+    ERR_clear_error();
     r = BIO_gets(bio, buf, num);
     Py_END_ALLOW_THREADS
     if (r < 1) {
@@ -187,6 +189,7 @@ int bio_write(BIO *bio, PyObject *from) {
         return -1;
 
     Py_BEGIN_ALLOW_THREADS
+    ERR_clear_error();
     ret = BIO_write(bio, fbuf.buf, fbuf.len);
     Py_END_ALLOW_THREADS
     if (ret < 0) {

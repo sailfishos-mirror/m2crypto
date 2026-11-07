@@ -132,7 +132,10 @@ class Connection:
         if self._closed:
             return
         self._closed = True
-        if not m2.ssl_get_shutdown(self.ssl) & m2.SSL_SENT_SHUTDOWN:
+        if (
+            m2.ssl_is_init_finished(self.ssl)
+            and not m2.ssl_get_shutdown(self.ssl) & m2.SSL_SENT_SHUTDOWN
+        ):
             m2.ssl_shutdown(self.ssl)
         if freeBio:
             self._free_bio()

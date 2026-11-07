@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Clear stale OpenSSL errors before TLS and BIO I/O so unrelated failures
+  do not turn retryable operations or EOF into errors.
+
 - Close SSL server requests rejected by ``verify_request()`` without
   waiting for the peer to send its TLS close notification.
 

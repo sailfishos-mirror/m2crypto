@@ -820,6 +820,7 @@ PyObject *ssl_connect(SSL *ssl, double timeout) {
         gettimeofday(&tv, NULL);
  again:
     Py_BEGIN_ALLOW_THREADS
+    ERR_clear_error();
     r = SSL_connect(ssl);
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
@@ -1056,6 +1057,7 @@ int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
         gettimeofday(&tv, NULL);
  again:
     Py_BEGIN_ALLOW_THREADS
+    ERR_clear_error();
     r = SSL_write(ssl, buf.buf, buf.len);
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS

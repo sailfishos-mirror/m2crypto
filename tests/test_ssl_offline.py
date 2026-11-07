@@ -7,7 +7,7 @@ Copyright (C) 2009-2010 Heikki Toivonen. All Rights Reserved.
 
 from unittest.mock import patch
 
-from M2Crypto import Rand, SSL, X509, m2
+from M2Crypto import BIO, Err, Rand, SSL, X509, m2
 from tests import unittest
 
 
@@ -80,6 +80,34 @@ class ContextTestCase(unittest.TestCase):
             self.assertTrue(opts & m2.SSL_OP_NO_TLSv1_1)
 
 
+class ErrorQueueTestCase(unittest.TestCase):
+    def setUp(self):
+        m2.err_clear_error()
+        self.addCleanup(m2.err_clear_error)
+
+    def test_close_before_handshake_leaves_no_error(self):
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        conn.close()
+        self.assertEqual(Err.peek_error_code(), 0)
+        ctx.close()
+
+    def test_bio_read_ignores_stale_ssl_errors(self):
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        try:
+            with BIO.openfile("tests/ca.pem", "rb") as bio:
+                self.assertIsNotNone(bio.read())
+                self.assertFalse(bio.read())
+
+                self.assertEqual(m2.ssl_shutdown(conn.ssl), -1)
+                self.assertNotEqual(Err.peek_error_code(), 0)
+                self.assertFalse(bio.read())
+        finally:
+            conn.close()
+            ctx.close()
+
+
 class ConnectionTestCase(unittest.TestCase):
     def test_recv_into_work_is_bounded_by_record(self):
         ctx = SSL.Context()
@@ -116,6 +144,7 @@ class ConnectionTestCase(unittest.TestCase):
 def suite():
     t_suite = unittest.TestSuite()
     t_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(ContextTestCase))
+    t_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(ErrorQueueTestCase))
     t_suite.addTest(unittest.TestLoader().loadTestsFromTestCase(ConnectionTestCase))
     return t_suite
 

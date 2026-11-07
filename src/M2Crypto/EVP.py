@@ -237,16 +237,20 @@ class PKey(object):
         return self.pkey
 
     def _set_context(self, md: str) -> None:
-        if getattr(self, "ctx", None):
-            self._m2_md_ctx_free(self.ctx)
+        digest: Optional[C.EVP_MD]
         if not md:
-            self.md = None
+            digest = None
         else:
             mda: Optional[Callable] = getattr(m2, md, None)
             if mda is None:
                 raise ValueError("unknown message digest", md)
-            self.md = mda()
-        self.ctx: C.EVP_MD_CTX = m2.md_ctx_new()
+            digest = mda()
+        ctx: C.EVP_MD_CTX = m2.md_ctx_new()
+        # Nothing below can raise, so self.ctx never refers to a freed context.
+        if getattr(self, "ctx", None):
+            self._m2_md_ctx_free(self.ctx)
+        self.md = digest
+        self.ctx: C.EVP_MD_CTX = ctx
 
     def reset_context(self, md: str = "sha256") -> None:
         """

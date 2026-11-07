@@ -462,6 +462,30 @@ class EVPTestCase(unittest.TestCase):
         pkey.digest_verify_update(b"test  message not")
         self.assertEqual(pkey.digest_verify_final(sig), 0)
 
+    def test_reset_context_unknown_digest(self):
+        pkey = EVP.load_key("tests/rsa.priv.pem")
+        pkey.sign_init()
+        pkey.sign_update(b"test  message")
+        sig = pkey.sign_final()
+
+        # A rejected digest name must leave the current context alone,
+        # not freed (and then freed again by the next reset or __del__).
+        pubkey = EVP.load_key_pubkey("tests/rsa.pub.pem")
+        ctx = pubkey.ctx
+        for md in ("sha999", "OPENSSL_VERSION_NUMBER"):
+            with self.assertRaises((ValueError, TypeError)):
+                pubkey.reset_context(md)
+            self.assertIs(pubkey.ctx, ctx)
+        pubkey.verify_init()
+        pubkey.verify_update(b"test  message")
+        self.assertEqual(pubkey.verify_final(sig), 1)
+
+        pubkey.reset_context("sha256")
+        self.assertIsNot(pubkey.ctx, ctx)
+        pubkey.verify_init()
+        pubkey.verify_update(b"test  message")
+        self.assertEqual(pubkey.verify_final(sig), 1)
+
     def test_load_bad(self):
         with self.assertRaises(BIO.BIOError):
             EVP.load_key("thisdoesnotexist-dfgh56789")

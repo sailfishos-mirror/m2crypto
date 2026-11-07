@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Preserve the current EVP digest context when reset_context() rejects
+  an unknown digest name.
+
 - Reject RC4 updates until a non-empty key has been successfully set.
 
 - Reject empty RC4 keys in the native setter before calling RC4_set_key.

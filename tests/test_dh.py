@@ -4,6 +4,9 @@
 
 Copyright (c) 2000 Ng Pheng Siong. All rights reserved."""
 
+import os
+import subprocess
+import sys
 import time
 import threading
 
@@ -64,7 +67,28 @@ class DHTestCase(unittest.TestCase):
         peer.append(0)
 
     def test_check_params_releases_gil(self):
-        """Observe Python progress during a sufficiently slow native check."""
+        """Run the GIL probe in an isolated, uninstrumented interpreter."""
+        # Valgrind serialises native execution and can delay GIL handoff
+        # until after DH_check returns. Test CPython scheduling outside
+        # that instrumentation, not a timing verdict about Valgrind itself.
+        # The child also isolates the process-wide switch interval change.
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "tests.test_dh.DHTestCase._check_params_releases_gil",
+            ],
+            env=dict(os.environ),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=90,
+        )
+        self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
+
+    def _check_params_releases_gil(self):
+        """Observe native GIL release without periodic Python switching."""
         p = 2**2203 - 1
         raw_p = p.to_bytes((p.bit_length() + 8) // 8, "big")
         mpi_p = len(raw_p).to_bytes(4, "big") + raw_p
@@ -74,42 +98,48 @@ class DHTestCase(unittest.TestCase):
         start = threading.Event()
         entered = threading.Event()
         done = threading.Event()
+        observed = threading.Event()
         results = []
         errors = []
-        durations = []
 
         def check():
             ready.set()
             if not start.wait(5):
                 return
-            started = time.monotonic()
+            deadline = time.monotonic() + 30
             entered.set()
             try:
-                results.append(dh.check_params())
+                # No sleeps or waits here: the observer must get the GIL
+                # from native DH checks, not from Python thread switching.
+                while not observed.is_set() and time.monotonic() < deadline:
+                    results.append(dh.check_params())
             except BaseException as error:
                 errors.append(error)
             finally:
-                durations.append(time.monotonic() - started)
                 done.set()
 
         checker = threading.Thread(target=check, daemon=True)
-        checker.start()
+        interval = sys.getswitchinterval()
         try:
+            # Keep the worker from yielding at Python bytecode boundaries.
+            # Restore this process-wide setting even when the probe fails.
+            sys.setswitchinterval(60)
+            checker.start()
             self.assertTrue(ready.wait(5), "DH checker failed to start")
-            # Thread.start() can return after the native call has finished,
-            # particularly under Valgrind. Start only once we can observe it.
             start.set()
-            self.assertTrue(entered.wait(5), "DH checker failed to enter")
+            self.assertTrue(entered.wait(40), "DH checker failed to enter")
             observed_progress = not done.is_set()
-            self.assertTrue(done.wait(30), "DH_check exceeded 30 seconds")
+            observed.set()
+            self.assertTrue(done.wait(40), "DH checker failed to finish")
             self.assertEqual(errors, [])
-            self.assertEqual(len(results), 1)
-            if not observed_progress and durations[0] < 0.1:
-                self.skipTest("DH_check finished too quickly to observe GIL release")
+            self.assertTrue(results)
             self.assertTrue(observed_progress, "DH_check held the GIL")
         finally:
+            observed.set()
             start.set()
-            checker.join(1)
+            sys.setswitchinterval(interval)
+            if checker.ident is not None:
+                checker.join(1)
 
     def test_compute_key(self):
         a = DH.load_params("tests/dhparams.pem")

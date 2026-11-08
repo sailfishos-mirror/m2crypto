@@ -227,12 +227,23 @@ int bio_ctrl_get_write_guarantee(BIO *a) {
 int bio_reset(BIO *bio) {
     return (int)BIO_reset(bio);
 }
-%}
 
-%threadallow bio_flush;
-%inline %{
 int bio_flush(BIO *bio) {
-    return (int)BIO_flush(bio);
+    int ret;
+
+    Py_BEGIN_ALLOW_THREADS
+    ERR_clear_error();
+    ret = (int)BIO_flush(bio);
+    Py_END_ALLOW_THREADS
+    /* This is the only report of a filter BIO failing to write out what
+     * it holds back, e.g. of BIO_f_cipher failing EVP_CipherFinal_ex(). */
+    if (ret <= 0 && !BIO_should_retry(bio)) {
+        if (PyErr_Occurred())
+            return -1;
+        m2_PyErr_Msg(_bio_err);
+        return -1;
+    }
+    return ret;
 }
 
 int bio_seek(BIO *bio, int offset) {

@@ -132,14 +132,20 @@ class BIO(object):
     def write_close(self) -> None:
         self.write_closed = 1
 
-    def flush(self) -> None:
+    def flush(self) -> int:
         """Flush the buffers.
 
-        :return: 1 for success, and 0 or -1 for failure
+        :return: 1 for success, and 0 or -1 if the call should be
+                 attempted again (see should_retry())
+
+        :raise BIOError: if the flush failed, e.g. the buffered data
+                 could not be written or a CipherStream could not
+                 finish the decryption (truncated or damaged data,
+                 wrong key)
         """
         if self.bio is None:
             raise BIOError("Uninitialized self.bio")
-        m2.bio_flush(self.bio)
+        return m2.bio_flush(self.bio)
 
     def reset(self) -> int:
         """Set the bio to its initial state.
@@ -281,15 +287,22 @@ class File(BIO):
         self.close_pyfile = close_pyfile
         self.closed = False
 
-    def flush(self) -> None:
-        super().flush()
+    def flush(self) -> int:
+        ret = super().flush()
         self.pyfile.flush()
+        return ret
 
     def close(self) -> None:
-        self.flush()
-        super().close()
-        if self.close_pyfile:
-            self.pyfile.close()
+        if self.closed:
+            return
+        try:
+            self.flush()
+        finally:
+            try:
+                super().close()
+            finally:
+                if self.close_pyfile:
+                    self.pyfile.close()
 
     def reset(self) -> int:
         """Set the bio to its initial state.

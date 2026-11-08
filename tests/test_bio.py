@@ -119,6 +119,35 @@ class CipherStreamTestCase(unittest.TestCase):
             with self.subTest(algo=algo):
                 self.try_algo(algo)
 
+    def test_flush_reports_failed_final(self):
+        key, iv = 16 * b"k", 16 * b"i"
+        mem = BIO.MemoryBuffer()
+        cf = BIO.CipherStream(mem)
+        cf.set_cipher("aes_128_cbc", key, iv, 1)
+        cf.write(64 * b"x")
+        self.assertEqual(cf.flush(), 1)
+        cf.close()
+        ciphertext = mem.read()
+
+        # Decrypting by writing, flush() does the check of the padding.
+        for damaged in (ciphertext[:-16], ciphertext[:-1]):
+            with self.subTest(length=len(damaged)):
+                cf = BIO.CipherStream(BIO.MemoryBuffer())
+                cf.set_cipher("aes_128_cbc", key, iv, 0)
+                cf.write(damaged)
+                with self.assertRaises(BIO.BIOError):
+                    cf.flush()
+                cf.close()
+                self.assertEqual(m2.err_peek_error(), 0)
+
+        mem = BIO.MemoryBuffer()
+        cf = BIO.CipherStream(mem)
+        cf.set_cipher("aes_128_cbc", key, iv, 0)
+        cf.write(ciphertext)
+        self.assertEqual(cf.flush(), 1)
+        cf.close()
+        self.assertEqual(mem.read(), 64 * b"x")
+
     def test_nosuchalgo(self):
         with self.assertRaises(ValueError):
             self.try_algo("nosuchalgo4567")

@@ -13,7 +13,7 @@ import ctypes
 if platform.system() == "Windows":
     import ctypes.wintypes
 
-from M2Crypto.BIO import CipherStream, File, IOBuffer, openfile
+from M2Crypto.BIO import BIOError, CipherStream, File, IOBuffer, openfile
 from tests import unittest
 
 log = logging.getLogger(__name__)
@@ -146,6 +146,27 @@ class FileTestCase(unittest.TestCase):
             # Seek absolute
             f.seek(6)
             self.assertEqual(f.tell(), 6)
+
+    def test_close_releases_file_after_flush_failure(self):
+        from unittest.mock import patch
+
+        bio = openfile(self.fname, "wb")
+        with patch.object(bio, "flush", side_effect=BIOError("flush failed")):
+            with self.assertRaises(BIOError):
+                bio.close()
+        self.assertTrue(bio.pyfile.closed)
+        self.assertIsNone(bio.bio)
+        bio.close()
+
+    def test_iobuffer_flush_reports_failed_write(self):
+        with openfile(self.fname, "rb") as file:
+            io = IOBuffer(file)
+            try:
+                io.write(b"hello")
+                with self.assertRaises((BIOError, OSError)):
+                    io.flush()
+            finally:
+                del io
 
     def test_close_under_iobuffer(self):
         # Closing the file while an IOBuffer is still pushed on top of it

@@ -3,7 +3,36 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from M2Crypto import BIO, DH, DSA, EC, Err, SMIME, X509, m2
+from M2Crypto import BIO, DH, DSA, EC, EVP, Err, SMIME, X509, m2
+
+
+class ExtensionCleanupTests(TestCase):
+    """The caller frees extension contexts exactly once on every path."""
+
+    def test_context_cleanup(self):
+        for name, value, error in (
+            ("subjectAltName", "DNS:example.com", None),
+            ("nonsense", "value", X509.X509Error),
+            ("subjectAltName", "DNS:\udcff", (TypeError, UnicodeError)),
+            ("\udcff", "value", (TypeError, UnicodeError)),
+        ):
+            with self.subTest(name=name, value=value):
+                with patch.object(
+                    m2, "x509v3_ctx_free", wraps=m2.x509v3_ctx_free
+                ) as free:
+                    if error is None:
+                        X509.new_extension(name, value)
+                    else:
+                        with self.assertRaises(error):
+                            X509.new_extension(name, value)
+                    free.assert_called_once()
+
+    def test_subject_key_identifier_with_pkey(self):
+        key = EVP.load_key("tests/rsa.priv.pem")
+        with patch.object(m2, "x509v3_ctx_free", wraps=m2.x509v3_ctx_free) as free:
+            ext = X509.new_extension("subjectKeyIdentifier", "hash", pkey=key)
+            self.assertTrue(ext.get_value())
+            free.assert_called_once()
 
 
 class SignerFailureTests(TestCase):

@@ -218,18 +218,14 @@ def new_extension(
                  invalid name/value) or if a required context
                  (`pkey`) is missing.
     """
-    ctx = m2.x509v3_set_nconf()
-
     # This block enforces context availability for subjectKeyIdentifier:hash
     # to prevent a SIGSEGV in OpenSSL > 3.0 when ctx->subject_cert is NULL.
     if name == "subjectKeyIdentifier" and value == "hash" and pkey is None:
-        m2.x509v3_ctx_free(ctx)  # Clean up the context object before raising error
         raise X509Error(
             "Cannot create 'subjectKeyIdentifier:hash' without a public key (pkey) context."
         )
 
     if name == "authorityKeyIdentifier" and value.startswith("keyid:"):
-        m2.x509v3_ctx_free(ctx)
         return AuthorityKeyIdentifier(value).as_extension(critical, _pyfree)
 
     # Pre-process hex strings to remove colons for better compatibility
@@ -240,9 +236,16 @@ def new_extension(
     else:
         processed_value = value
 
-    if pkey is not None:
-        m2.X509V3_CTX_set_nconf_pkey(ctx, pkey._ptr())
-    x509_ext_ptr = m2.x509v3_ext_conf(None, ctx, name, str(processed_value))
+    # x509v3_ext_conf() does not take ownership of ctx, so it is released
+    # here even when an exception is raised before OpenSSL gets to see it
+    # (e.g. a name or value that cannot be converted to char *).
+    ctx = m2.x509v3_set_nconf()
+    try:
+        if pkey is not None:
+            m2.X509V3_CTX_set_nconf_pkey(ctx, pkey._ptr())
+        x509_ext_ptr = m2.x509v3_ext_conf(None, ctx, name, str(processed_value))
+    finally:
+        m2.x509v3_ctx_free(ctx)
     if x509_ext_ptr is None:
         raise X509Error(
             "Cannot create X509_Extension with name '%s' and value '%s'"

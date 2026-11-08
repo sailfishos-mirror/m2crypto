@@ -966,7 +966,10 @@ class X509ExtTestCase(unittest.TestCase):
             value: str = "Hello"
 
         ctx = m2.x509v3_set_nconf()
-        x509_ext_ptr = m2.x509v3_ext_conf(None, ctx, name, value)
+        try:
+            x509_ext_ptr = m2.x509v3_ext_conf(None, ctx, name, value)
+        finally:
+            m2.x509v3_ctx_free(ctx)
         X509.X509_Extension(x509_ext_ptr, 1)
 
     def test_multiple_extensions(self):

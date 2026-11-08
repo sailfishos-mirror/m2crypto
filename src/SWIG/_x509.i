@@ -966,15 +966,33 @@ x509v3_set_nconf(void) {
 X509_EXTENSION *
 x509v3_ext_conf(void *conf, X509V3_CTX *ctx, char *name, char *value) {
       X509_EXTENSION * ext = NULL;
+      /* ctx stays owned by the caller, who releases it with
+       * x509v3_ctx_free(). */
       ext = X509V3_EXT_conf(conf, ctx, name, value);
-      if (ctx->db_meth != NULL && ctx->db != NULL) {
-          NCONF_free((CONF *)ctx->db);
-      }
-      PyMem_Free(ctx);
       return ext;
 }
 
+%}
+%exception X509V3_CTX_set_nconf_pkey {
+    $action
+    if (PyErr_Occurred())
+        SWIG_fail;
+}
+%inline %{
+void X509V3_CTX_set_nconf_pkey(X509V3_CTX *ctx, EVP_PKEY *pkey) {
+    X509 *subject = X509_new();
+    if (subject == NULL || X509_set_pubkey(subject, pkey) != 1) {
+        X509_free(subject);
+        m2_PyErr_Msg(_x509_err);
+        return;
+    }
+    /* This context owns the synthetic subject until ctx_free(). */
+    X509_free(ctx->subject_cert);
+    ctx->subject_cert = subject;
+}
+
 void x509v3_ctx_free(X509V3_CTX *ctx) {
+    X509_free(ctx->subject_cert);
     if (ctx->db_meth != NULL && ctx->db != NULL) {
         NCONF_free((CONF *)ctx->db);
     }

@@ -158,6 +158,15 @@ PyObject *bio_gets(BIO *bio, int num) {
     void *buf;
     int r;
 
+    if (num < 0) {
+        PyErr_SetString(PyExc_ValueError, "read count must be non-negative");
+        return NULL;
+    }
+    /* BIO_gets() needs room for the terminating NUL; with a size of 0
+     * BIO_f_buffer's gets never returns. Nothing can be read anyway. */
+    if (num == 0) {
+        Py_RETURN_NONE;
+    }
     if (!(buf = PyMem_Malloc(num))) {
         PyErr_SetString(PyExc_MemoryError, "bio_gets");
         return NULL;

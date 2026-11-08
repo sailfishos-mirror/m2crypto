@@ -124,7 +124,11 @@ class AuthCookieJar:
     def isGoodCookie(self, cookie: AuthCookie) -> bool:
         if cookie.isExpired():
             return False
-        c = self.makeCookie(cookie._expiry, cookie._data)
+        try:
+            c = self.makeCookie(cookie._expiry, cookie._data)
+        except (CookieError, UnicodeError):
+            log.warning("Cookie data cannot be rebuilt, rejecting")
+            return False
         return (
             (c._expiry == cookie._expiry)
             and (c._data == cookie._data)
@@ -149,7 +153,14 @@ class AuthCookieJar:
             log.debug("undough is None")
             return False
         exp, data, mac = undough
-        c2 = self.makeCookie(exp, data)
+        try:
+            c2 = self.makeCookie(exp, data)
+        except (CookieError, UnicodeError):
+            # e.g. a lone surrogate from a header decoded with
+            # "surrogateescape" (CGI's HTTP_COOKIE): str.encode() in
+            # _hmac() refuses it, and this jar never issued such a cookie.
+            log.warning("Cookie data cannot be rebuilt, rejecting")
+            return False
         if _debug and (c2._mac == mac):
             log.error("cookie_str = %s", cookie_str)
             log.error("c2.isExpired = %s", c2.isExpired())

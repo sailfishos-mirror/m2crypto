@@ -199,6 +199,23 @@ class AuthCookieTestCase(unittest.TestCase):
         cout_with_bel = cout[:40] + "\x07" + cout[41:]
         self.assertFalse(self.jar.isGoodCookieString(cout_with_bel))
 
+    def test_cookie_str_surrogates(self):
+        """Cookie strings with lone surrogates must be rejected.
+
+        Bytes >= 0x80 in e.g. CGI's HTTP_COOKIE environment variable
+        are decoded with the "surrogateescape" handler and cannot be
+        UTF-8 encoded for the HMAC.  isGoodCookieString() and
+        isGoodCookie() must return False instead of propagating
+        UnicodeEncodeError.
+        """
+        data = self.data + b"\x80".decode("utf-8", "surrogateescape")
+        dough = mix(self.exp, data)
+        cookie_str = '%s="%sAAAA"' % (self._token, dough)
+        self.assertFalse(self.jar.isGoodCookieString(cookie_str))
+        self.assertFalse(self.jar.isGoodCookieString({self._token: dough + "AAAA"}))
+        c = AuthCookie(self.exp, data, dough, "AAAA")
+        self.assertFalse(self.jar.isGoodCookie(c))
+
 
 def suite():
     return unittest.TestLoader().loadTestsFromTestCase(AuthCookieTestCase)

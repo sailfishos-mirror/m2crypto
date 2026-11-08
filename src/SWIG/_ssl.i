@@ -97,8 +97,6 @@ extern int SSL_CTX_get_verify_depth(const SSL_CTX *);
 extern int SSL_CTX_get_verify_mode(const SSL_CTX *);
 %rename(ssl_ctx_set_cipher_list) SSL_CTX_set_cipher_list;
 extern int SSL_CTX_set_cipher_list(SSL_CTX *, const char *);
-%rename(ssl_ctx_add_session) SSL_CTX_add_session;
-extern int SSL_CTX_add_session(SSL_CTX *, SSL_SESSION *);
 %rename(ssl_ctx_remove_session) SSL_CTX_remove_session;
 extern int SSL_CTX_remove_session(SSL_CTX *, SSL_SESSION *);
 %rename(ssl_ctx_set_session_timeout) SSL_CTX_set_timeout;
@@ -154,6 +152,8 @@ extern SSL_CIPHER *SSL_get_current_cipher(const SSL *);
 extern int SSL_get_verify_mode(const SSL *);
 %rename(ssl_get_verify_depth) SSL_get_verify_depth;
 extern int SSL_get_verify_depth(const SSL *);
+%rename(ssl_session_reused) SSL_session_reused;
+extern int SSL_session_reused(const SSL *);
 %rename(ssl_get_verify_result) SSL_get_verify_result;
 extern long SSL_get_verify_result(const SSL *);
 %rename(ssl_get_ssl_ctx) SSL_get_SSL_CTX;
@@ -260,6 +260,7 @@ extern int ssl_write(SSL *ssl, PyObject *blob, double timeout = -1);
 %constant unsigned long long SSL_OP_NO_TLSv1_1 = SSL_OP_NO_TLSv1_1;
 %constant unsigned long long SSL_OP_NO_TLSv1_2 = SSL_OP_NO_TLSv1_2;
 %constant unsigned long long SSL_OP_NO_TLSv1_3 = SSL_OP_NO_TLSv1_3;
+%constant unsigned long long SSL_OP_NO_TICKET = SSL_OP_NO_TICKET;
 %constant unsigned long long SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS = SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS;
 %constant unsigned long long SSL_OP_IGNORE_UNEXPECTED_EOF = SSL_OP_IGNORE_UNEXPECTED_EOF;
 %constant unsigned long long SSL_OP_NO_EXTENDED_MASTER_SECRET = SSL_OP_NO_EXTENDED_MASTER_SECRET;
@@ -1315,6 +1316,22 @@ SSL_SESSION *ssl_session_read_pem(BIO *bio) {
 %inline %{
 int ssl_session_write_pem(SSL_SESSION *sess, BIO *bio) {
     return PEM_write_bio_SSL_SESSION(bio, sess);
+}
+
+/* The session cache list of an SSL_CTX is linked through the SSL_SESSION
+ * itself, so one SSL_SESSION object must be cached by one SSL_CTX only
+ * (see SSL_set_session(3)). Cache a private copy of the caller's session. */
+int ssl_ctx_add_session(SSL_CTX *ctx, SSL_SESSION *sess) {
+    SSL_SESSION *copy;
+    int ret;
+
+    if (!(copy = SSL_SESSION_dup(sess))) {
+        m2_PyErr_Msg(_ssl_err);
+        return -1;
+    }
+    ret = SSL_CTX_add_session(ctx, copy);
+    SSL_SESSION_free(copy);
+    return ret;
 }
 
 int ssl_ctx_set_session_cache_mode(SSL_CTX *ctx, int mode)

@@ -1,6 +1,10 @@
 Unreleased
 ----------
 
+- Context.add_session() caches a private SSL_SESSION copy. One caller
+  session can safely be inserted into multiple caches; repeated insertion
+  replaces the cached copy rather than returning 0 for pointer identity.
+
 - x509v3_ext_conf() no longer consumes its context. Low-level callers
   must release it with x509v3_ctx_free(); new_extension() handles cleanup
   on every exit and supports subjectKeyIdentifier:hash with pkey.

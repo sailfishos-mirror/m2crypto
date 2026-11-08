@@ -361,10 +361,13 @@ class Context(object):
     def add_session(self, session: Session) -> int:
         """Add the session to the context.
 
+        The context caches its own copy of the session, so the same
+        Session object may be added to several contexts. A cached
+        session with the same session id is replaced.
+
         :param session: the session to be added.
 
-        :return: 0 The operation failed. It was tried to add the same
-                   (identical) session twice.
+        :return: 0 The operation failed.
 
                  1 The operation succeeded.
         """

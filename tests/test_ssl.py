@@ -1744,6 +1744,20 @@ class SessionTestCase(unittest.TestCase):
         with self.assertRaises(SSL.SSLError):
             SSL.Session.load_session("tests/signer.pem")
 
+    def test_add_session_to_two_contexts(self):
+        # OpenSSL allows an SSL_SESSION in the cache of one SSL_CTX only,
+        # so every context has to cache its own copy.
+        ses = SSL.Session.load_session("tests/session.pem")
+        ctx1 = SSL.Context()
+        ctx2 = SSL.Context()
+        self.assertEqual(ctx1.add_session(ses), 1)
+        # a copy replaces the cached one, it is not refused as identical
+        self.assertEqual(ctx1.add_session(ses), 1)
+        self.assertEqual(ctx2.add_session(ses), 1)
+        for ctx in (ctx1, ctx2):
+            self.assertEqual(ctx.remove_session(ses), 1)
+            self.assertEqual(ctx.remove_session(ses), 0)
+
 
 def suite():
     suite = unittest.TestSuite()

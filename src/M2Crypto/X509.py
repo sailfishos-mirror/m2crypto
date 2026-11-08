@@ -113,6 +113,11 @@ class X509_Extension(object):
         """
         Get the extension value, for example 'DNS:www.example.com'.
 
+        OpenSSL prints dNSName, rfc822Name and URI values byte for
+        byte, so the text of an extension from an untrusted certificate
+        need not be UTF-8; bytes which cannot be decoded are returned
+        as ``\\xNN`` escapes rather than raising.
+
         :param flag:   Flag to control what and how to print.
         :param indent: How many spaces to print before actual value.
         """
@@ -120,7 +125,7 @@ class X509_Extension(object):
             raise X509Error("Extension not initialized")
         buf = BIO.MemoryBuffer()
         m2.x509_ext_print(buf.bio_ptr(), self.x509_ext, flag, indent)
-        return (buf.read_all() or b"").decode()
+        return (buf.read_all() or b"").decode(errors="backslashreplace")
 
 
 class AuthorityKeyIdentifier(object):

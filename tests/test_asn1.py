@@ -48,6 +48,17 @@ class ASN1TestCase(unittest.TestCase):
         )
         self.assertEqual(a.as_text(), str(a))
 
+    def test_String_not_utf8(self):
+        # Strings from an untrusted certificate need be neither UTF-8
+        # nor non-empty; printing them must not raise.
+        a = ASN1.ASN1_String(b"caf\xe9")
+        self.assertEqual(a.as_text(), r"caf\xe9")
+        self.assertEqual(a.as_text(flags=m2.ASN1_STRFLGS_UTF8_CONVERT), "caf\xe9")
+        a = ASN1.ASN1_String(b"")
+        self.assertEqual(a.as_text(), "")
+        self.assertEqual(bytes(a), b"")
+        self.assertEqual(str(a), "")
+
     def test_Object(self):
         pass  # XXX Dunno how to test
 

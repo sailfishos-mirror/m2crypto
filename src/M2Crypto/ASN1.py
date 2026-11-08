@@ -73,7 +73,7 @@ class ASN1_String:
     def __bytes__(self) -> bytes:
         buf = BIO.MemoryBuffer()
         m2.asn1_string_print(buf.bio_ptr(), self.asn1str)
-        return buf.read_all()
+        return buf.read_all() or b""
 
     def __str__(self) -> str:
         return self.__bytes__().decode()
@@ -95,11 +95,15 @@ class ASN1_String:
         :param flags: determine the format of the output by using
                predetermined constants, see ASN1_STRING_print_ex(3)
                manpage for their meaning.
-        :return: output an ASN1_STRING structure.
+        :return: output an ASN1_STRING structure. Without
+                 ASN1_STRFLGS_UTF8_CONVERT OpenSSL does not produce
+                 UTF-8 (and the string may come from an untrusted
+                 certificate); bytes which cannot be decoded are
+                 returned as ``\\xNN`` escapes rather than raising.
         """
         buf = BIO.MemoryBuffer()
         m2.asn1_string_print_ex(buf.bio_ptr(), self.asn1str, flags)
-        return buf.read_all().decode()
+        return (buf.read_all() or b"").decode(errors="backslashreplace")
 
 
 class ASN1_Object:

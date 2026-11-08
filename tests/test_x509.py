@@ -73,6 +73,12 @@ class X509TestCase(unittest.TestCase):
             "DNS:foobar.example.com",
         )
 
+    def test_ext_value_not_utf8(self):
+        # GeneralNames { dNSName "caf\xe9" }: OpenSSL prints the bytes
+        # as they are, get_value() must not raise on them.
+        ext = X509.new_extension("subjectAltName", "DER:30068204636166e9")
+        self.assertEqual(ext.get_value(), r"DNS:caf\xe9")
+
     def test_ext_error(self):
         with self.assertRaises(X509.X509Error):
             X509.new_extension("nonsensicalName", "blabla")

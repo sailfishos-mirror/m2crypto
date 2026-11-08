@@ -6,6 +6,31 @@ from unittest.mock import patch
 from M2Crypto import BIO, DH, DSA, EC, EVP, Err, SMIME, SSL, X509, m2
 
 
+class HostDiagnosticTests(TestCase):
+    """Peer diagnostics must not replace hostname verification errors."""
+
+    def test_non_ascii_common_names(self):
+        from tests.test_ssl_checker import make_cert
+
+        for value, kind in ((b"caf\xe9", 0x14), (b"caf\xc3\xa9", 0x0C), (b"", 0x0C)):
+            cert = make_cert("placeholder")
+            cert.get_subject()[0].set_data(value, kind)
+            for host in ("other.example.com", "1.2.3.4"):
+                with self.subTest(value=value, host=host):
+                    with self.assertRaises(SSL.Checker.WrongHost) as error:
+                        SSL.Checker.Checker()(cert, host)
+                    str(error.exception)
+
+    def test_non_utf8_san(self):
+        from tests.test_ssl_checker import make_cert, dns_name, uri_name
+
+        cert = make_cert(None, [dns_name(b"caf\xe9.example"), uri_name(b"x:\xff")])
+        for host in ("other.example.com", "1.2.3.4"):
+            with self.assertRaises(SSL.Checker.WrongHost) as error:
+                SSL.Checker.Checker()(cert, host)
+            self.assertIn(r"\xff", error.exception.actualHost)
+
+
 class ExpectedHostTests(TestCase):
     """Empty high-level names must not clear peer identity policy."""
 

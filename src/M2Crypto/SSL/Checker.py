@@ -206,11 +206,6 @@ class Checker:
                     "cannot check host %r against peer certificate" % host_str
                 )
 
-        commonNames = [
-            entry.get_data().as_text()
-            for entry in peerCert.get_subject().get_entries_by_nid(m2.NID_commonName)
-        ]
-
         if self.useSubjectAltNameOnly:
             raise WrongHost(
                 expectedHost=host_str,
@@ -218,6 +213,11 @@ class Checker:
                 fieldName="subjectAltName",
             )
 
+        # Diagnostic text only; matching above uses structured OpenSSL data.
+        commonNames = [
+            entry.get_data().as_text(m2.ASN1_STRFLGS_UTF8_CONVERT)
+            for entry in peerCert.get_subject().get_entries_by_nid(m2.NID_commonName)
+        ]
         if not commonNames:
             raise WrongCertificate("no commonName in peer certificate")
 

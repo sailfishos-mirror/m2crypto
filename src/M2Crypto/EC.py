@@ -158,7 +158,8 @@ class EC(object):
         to create an EC key pair.
         """
         assert m2.ec_key_type_check(self.ec), "'ec' type error"
-        m2.ec_key_gen_key(self.ec)
+        if m2.ec_key_gen_key(self.ec) != 1:
+            raise ECError(Err.get_error() or "Failed to generate EC key")
 
     def pub(self) -> "EC_pub":
         # The EC_pub shares our EC_KEY, so give it a reference of its

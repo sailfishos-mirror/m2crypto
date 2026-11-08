@@ -7,7 +7,7 @@ Portions created by Open Source Applications Foundation (OSAF) are
 Copyright (C) 2004 OSAF. All Rights Reserved.
 """
 
-from M2Crypto import BIO, m2, util, types as C
+from M2Crypto import BIO, Err, m2, util, types as C
 from typing import Callable, NoReturn, Tuple, Union  # noqa
 
 
@@ -115,7 +115,8 @@ class DSA:
         Generate a key pair.
         """
         assert m2.dsa_type_check(self.dsa), "'dsa' type error"
-        m2.dsa_gen_key(self.dsa)
+        if m2.dsa_gen_key(self.dsa) != 1:
+            raise DSAError(Err.get_error() or "Failed to generate DSA key")
 
     def save_params(self, filename: Union[str, bytes]) -> int:
         """

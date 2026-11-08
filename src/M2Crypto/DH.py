@@ -2,7 +2,7 @@
 
 Copyright (c) 1999-2003 Ng Pheng Siong. All rights reserved."""
 
-from M2Crypto import BIO, m2, types as C
+from M2Crypto import BIO, Err, m2, types as C
 from M2Crypto.util import genparam_callback
 from typing import Callable, Optional, Union  # noqa
 
@@ -64,7 +64,8 @@ class DH(object):
         Calling gen_key() again is not a guarantee of a fresh private key.
         """
         assert m2.dh_type_check(self.dh), "'dh' type error"
-        m2.dh_generate_key(self.dh)
+        if m2.dh_generate_key(self.dh) != 1:
+            raise DHError(Err.get_error() or "Failed to generate DH key")
 
     def compute_key(self, pubkey: bytes) -> bytes:
         """Derive after validating the peer range and subgroup.
@@ -98,7 +99,7 @@ def load_params(file: Union[str, bytes]) -> DH:
 def load_params_bio(bio: BIO.BIO) -> DH:
     dh_ptr = m2.dh_read_parameters(bio._ptr())
     if dh_ptr is None:
-        raise DHError("Failed to load DH parameters.")
+        raise DHError(Err.get_error() or "Failed to load DH parameters.")
     return DH(dh_ptr, 1)
 
 

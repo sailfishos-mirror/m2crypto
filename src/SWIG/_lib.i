@@ -210,6 +210,16 @@ static void m2_PyErr_Msg_Caller(PyObject *err_type, const char* caller) {
 
     if (err_code != 0) {
         err_reason = ERR_reason_error_string(err_code);
+        if (err_reason == NULL)
+            err_reason = "Unknown OpenSSL error";
+        /* The data of these errors quotes the Content-Type line of the
+         * content being processed, which can be the plaintext of an
+         * encrypted S/MIME message. Keep it out of the exception.
+         */
+        if (ERR_GET_LIB(err_code) == ERR_LIB_ASN1 &&
+            (ERR_GET_REASON(err_code) == ASN1_R_INVALID_MIME_TYPE ||
+             ERR_GET_REASON(err_code) == ASN1_R_SIG_INVALID_MIME_TYPE))
+            data = NULL;
         if (data && (flags & ERR_TXT_STRING))
             snprintf(err_msg, sizeof(err_msg), "%s (%s)", err_reason, data);
         else
@@ -219,11 +229,18 @@ static void m2_PyErr_Msg_Caller(PyObject *err_type, const char* caller) {
         while ((err_code = ERR_get_error()) != 0) {
             len = strlen(err_msg);
             if (len < sizeof(err_msg) - 2) { // Ensure space for separator and new error
-                snprintf(err_msg + len, sizeof(err_msg) - len, "; %s", ERR_reason_error_string(err_code));
+                const char *reason = ERR_reason_error_string(err_code);
+                snprintf(err_msg + len, sizeof(err_msg) - len, "; %s",
+                         reason != NULL ? reason : "Unknown OpenSSL error");
             }
         }
 
-        PyErr_SetString(err_type, err_msg);
+        PyObject *message = PyUnicode_DecodeUTF8(err_msg, strlen(err_msg),
+                                                "backslashreplace");
+        if (message != NULL) {
+            PyErr_SetObject(err_type, message);
+            Py_DECREF(message);
+        }
     } else {
         PyErr_Format(err_type, "Unknown error in function %s.", caller);
     }

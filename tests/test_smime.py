@@ -375,6 +375,43 @@ class SMIMETestCase(unittest.TestCase):
         with self.assertRaises(SMIME.PKCS7_Error):
             s.decrypt(p7)
 
+    def test_invalid_mime_type_not_quoted(self):
+        # The Content-Type line can be plaintext of an encrypted message,
+        # it must not be repeated in the text of the exception.
+        content = b"Content-Type: the vault code\xff\r\n\r\nis 1234\r\n"
+        s = SMIME.SMIME()
+
+        sk = X509.X509_Stack()
+        sk.push(X509.load_cert("tests/recipient.pem"))
+        s.set_x509_stack(sk)
+        s.set_cipher(SMIME.Cipher("des_ede3_cbc"))
+        p7 = s.encrypt(BIO.MemoryBuffer(content))
+        s.load_key("tests/recipient_key.pem", "tests/recipient.pem")
+        self.assertEqual(s.decrypt(p7), content)
+        with self.assertRaises(SMIME.PKCS7_Error) as cm:
+            s.decrypt(p7, SMIME.PKCS7_TEXT)
+        self.assertIn("invalid mime type", str(cm.exception))
+        self.assertNotIn("vault", str(cm.exception))
+
+        with self.assertRaises(SMIME.SMIME_Error) as cm:
+            SMIME.smime_load_pkcs7_bio(BIO.MemoryBuffer(content))
+        self.assertIn("invalid mime type", str(cm.exception))
+        self.assertNotIn("vault", str(cm.exception))
+
+        s.load_key("tests/signer_key.pem", "tests/signer.pem")
+        p7 = s.sign(BIO.MemoryBuffer(content), SMIME.PKCS7_BINARY)
+        sk = X509.X509_Stack()
+        sk.push(X509.load_cert("tests/signer.pem"))
+        s.set_x509_stack(sk)
+        st = X509.X509_Store()
+        st.load_info("tests/ca.pem")
+        s.set_x509_store(st)
+        self.assertEqual(s.verify(p7), content)
+        with self.assertRaises(SMIME.PKCS7_Error) as cm:
+            s.verify(p7, flags=SMIME.PKCS7_TEXT)
+        self.assertIn("invalid mime type", str(cm.exception))
+        self.assertNotIn("vault", str(cm.exception))
+
     def test_signEncryptDecryptVerify(self):
         # sign
         buf = BIO.MemoryBuffer(self.cleartext)

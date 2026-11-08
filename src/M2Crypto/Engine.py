@@ -111,8 +111,13 @@ class Engine(object):
         """
         Obtain a functional reference to the engine.
 
+        Repeated calls are idempotent while this wrapper holds a
+        functional reference.
+
         :return: 0 on error, non-zero on success.
         """
+        if self._initialized:
+            return 1
         ret = m2.engine_init(self._ptr)
         self._initialized = bool(ret)
         return ret
@@ -121,8 +126,17 @@ class Engine(object):
         """
         Release a functional and structural reference to the engine.
 
+        Only the functional reference obtained by a successful
+        ``init()`` is released; without one nothing is done.
+
         :return: 0 on error, non-zero on success.
         """
+        # ENGINE_finish() always drops a structural reference too,
+        # so calling it after a failed init() (or twice) would give
+        # up the reference owned by this object and __del__ would
+        # free the ENGINE a second time.
+        if not self._initialized:
+            return 0
         ret = m2.engine_finish(self._ptr)
         if ret:
             self._initialized = False

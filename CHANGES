@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- Engine.init() is idempotent per wrapper; finish() without a functional
+  reference returns 0 without releasing structural ownership.
+
 - Context.add_session() caches a private SSL_SESSION copy. One caller
   session can safely be inserted into multiple caches; repeated insertion
   replaces the cached copy rather than returning 0 for pointer identity.

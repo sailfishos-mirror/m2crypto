@@ -48,6 +48,28 @@ class EngineTestCase(unittest.TestCase):
         e.load_private_key(self.privkey)
         e.finish()
 
+    def test_finish_without_init(self):
+        # finish() must not give up the structural reference held
+        # by the Engine object when init() obtained no functional one
+        Engine.load_dynamic()
+        e = Engine.Engine("dynamic")
+        self.assertEqual(e.init(), 0)
+        self.assertFalse(e.is_initialized())
+        self.assertEqual(e.finish(), 0)
+        del e
+        Engine.Engine("dynamic")
+
+    def test_finish_twice(self):
+        Engine.load_openssl()
+        e = Engine.Engine("openssl")
+        self.assertTrue(e.init())
+        self.assertTrue(e.init())
+        self.assertTrue(e.finish())
+        self.assertFalse(e.is_initialized())
+        self.assertEqual(e.finish(), 0)
+        del e
+        Engine.Engine("openssl")
+
     def test_load_certificate(self):
         Engine.load_openssl()
         e = Engine.Engine("openssl")

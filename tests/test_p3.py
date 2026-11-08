@@ -3,7 +3,25 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from M2Crypto import BIO, DH, DSA, EC, Err, m2
+from M2Crypto import BIO, DH, DSA, EC, Err, SMIME, X509, m2
+
+
+class SignerFailureTests(TestCase):
+    """Missing signers must raise rather than produce an empty stack."""
+
+    def test_missing_signer(self):
+        smime = SMIME.SMIME()
+        smime.load_key("tests/signer_key.pem", "tests/signer.pem")
+        with BIO.MemoryBuffer(b"message") as bio:
+            signed = smime.sign(bio, SMIME.PKCS7_NOCERTS)
+        with self.assertRaises(SMIME.PKCS7_Error):
+            signed.get0_signers(X509.X509_Stack())
+        self.assertEqual(Err.peek_error_code(), 0)
+        with self.assertRaises(SMIME.PKCS7_Error):
+            SMIME.PKCS7().get0_signers(X509.X509_Stack())
+        self.assertEqual(Err.peek_error_code(), 0)
+        with BIO.MemoryBuffer(b"healthy") as bio:
+            self.assertEqual(bio.read(), b"healthy")
 
 
 class KeyGenerationTests(TestCase):

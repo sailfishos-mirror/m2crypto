@@ -300,14 +300,26 @@ int smime_crlf_copy(BIO *in, BIO *out) {
  * so take a reference to each of them: the caller owns the returned stack
  * and its items, and they stay valid after p7 and certs are freed.
  */
+%}
+
+%exception pkcs7_get0_signers {
+    $action
+    if (PyErr_Occurred())
+        SWIG_fail;
+}
+%inline %{
 STACK_OF(X509) *pkcs7_get0_signers(PKCS7 *p7, STACK_OF(X509) *certs, int flags) {
     STACK_OF(X509) *signers, *ret;
 
+    ERR_clear_error();
     if ((signers = PKCS7_get0_signers(p7, certs, flags)) == NULL) {
+        m2_PyErr_Msg(_pkcs7_err);
         return NULL;
     }
     ret = X509_chain_up_ref(signers);
     sk_X509_free(signers);
+    if (ret == NULL)
+        m2_PyErr_Msg(_pkcs7_err);
     return ret;
 }
 

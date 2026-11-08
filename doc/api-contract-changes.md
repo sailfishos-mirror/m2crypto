@@ -1,0 +1,69 @@
+# API error and ownership changes
+
+These changes apply to the unreleased version.
+
+## BIO and key failures
+
+`BIO.readline(0)` returns `b""` without consuming data. Negative sizes
+raise `ValueError`, including direct `m2.bio_gets()` calls.
+
+`BIO.flush()` and `BIO.File.flush()` return the native status. A
+non-retry failure raises `BIOError`; retry results remain available
+through the return value and `should_retry()`. `File.close()` still
+releases its resources if flushing raises. CipherStream decryption
+therefore reports failed finalisation instead of silently ignoring it.
+CBC padding validation does not authenticate a message.
+
+`DH.gen_key()`, `DSA.gen_key()` and `EC.gen_key()` raise their module's
+key error on native failure. Raw generation bindings retain their
+integer return values. `PKCS7.get0_signers()` raises `PKCS7_Error` when
+signer lookup fails rather than returning an empty stack.
+
+## Extension contexts
+
+`new_extension()` owns its temporary X509V3 context and frees it on
+success and exceptions. The `pkey` argument supplies the subject public
+key for values such as `subjectKeyIdentifier:hash`.
+
+Direct callers of `m2.x509v3_ext_conf()` must now call
+`m2.x509v3_ctx_free()` themselves. The parser no longer consumes the
+context. Use `try` and `finally` to release it exactly once. The pkey
+helper installs a synthetic subject certificate owned by this context;
+do not replace its fields with borrowed certificate pointers.
+
+## TLS names and session caches
+
+`Connection.set1_host()` requires a non-empty string. Rejected input
+does not change the previous host policy. Empty expected names in
+standalone Checker calls also reject. Native OpenSSL host-clearing
+semantics remain available only through the raw bindings.
+
+`Context.add_session()` caches a private session copy so one native
+session cannot link multiple caches together. Adding the same session
+again replaces its cached copy and can return 1 where pointer-identical
+insertion previously returned 0. `remove_session()` still looks up the
+cached session by its ID. This behaviour is tested with TLS 1.2
+resumption and independent cache removal.
+
+## ENGINE references
+
+`Engine.init()` is idempotent while the wrapper holds a functional
+reference. `finish()` without such a reference returns 0 and does not
+release the wrapper's structural reference. Raw ENGINE bindings retain
+OpenSSL's reference-counting contract.
+
+## Untrusted text
+
+Certificate diagnostic printers escape undecodable bytes and handle
+empty output. Hostname matching still uses structured OpenSSL data,
+not this diagnostic text.
+
+S/MIME invalid-MIME-type errors omit message-derived Content-Type data,
+which can contain decrypted content. Other undecodable OpenSSL error
+data is escaped. Do not send detailed decryption failures back to
+unauthenticated senders; these changes do not authenticate CBC S/MIME
+or remove every possible decryption oracle.
+
+Cookie validators reject unencodable data with `False`. `makeCookie()`
+remains strict for caller errors. All validator MAC checks use
+`hmac.compare_digest`; non-ASCII or surrogate MACs reject safely.

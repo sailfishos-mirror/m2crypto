@@ -1,6 +1,16 @@
 Unreleased
 ----------
 
+- BIO line reads guard zero and negative sizes, flush propagates failure
+  and status, and File.close releases resources even if flushing fails.
+- DH, DSA and EC high-level key generators now raise on native failure;
+  PKCS7 signer lookup raises rather than returning an empty stack.
+- Empty expected TLS hostnames reject without clearing peer policy.
+- S/MIME errors omit sensitive Content-Type data; certificate diagnostics
+  escape undecodable bytes without changing identity matching.
+- Cookie validators reject surrogate input and use constant-time MAC
+  comparisons for valid ASCII MACs.
+
 - Engine.init() is idempotent per wrapper; finish() without a functional
   reference returns 0 without releasing structural ownership.
 

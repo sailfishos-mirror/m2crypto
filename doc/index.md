@@ -7,6 +7,7 @@ Contents:
 
 M2Crypto
 HOWTOs
+api-contract-changes
 ```
 
 # Indices and tables

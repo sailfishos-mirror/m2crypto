@@ -32,6 +32,13 @@ Python 3.15 removes `PyWeakref_GetObject()`. Use `PyWeakref_GetRef()` on
 Python 3.13 and newer, with an incref'd borrowed-reference fallback for
 older versions. Keep the owner alive during callback attribute lookup.
 
+# Private branch pushes
+
+A branch created from codefloe-EMBARGOED/master can inherit master as its
+upstream. In this checkout an unqualified source branch in git push mapped
+to that upstream destination. Use explicit refs/heads/source:refs/heads/target
+refspecs for review branches and verify the remote destination before pushing.
+
 # Development Conventions
 
 ## Coding Style
@@ -105,6 +112,10 @@ silently exercise the old Python code.
 GIL-release timing tests need a start gate: under Valgrind, Thread.start()
 can return after the native operation has already finished. If a dependency
 rejects the input immediately, that run cannot establish GIL-release behaviour.
+Valgrind can also delay handoff throughout repeated native calls. Run the GIL
+scheduling probe in a bounded child interpreter outside Valgrind's tracing,
+using the current extension; keep memory-safety tests under Valgrind. Isolate
+process-wide switch interval changes and verify a held-GIL negative control.
 
 Locally cached scanner container images can contain an older source revision
 than the checkout. Rebuild the extension from the intended source before using

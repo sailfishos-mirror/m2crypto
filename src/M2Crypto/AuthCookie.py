@@ -6,6 +6,7 @@ import logging
 import re
 import time
 
+from hmac import compare_digest
 from http.cookies import CookieError, SimpleCookie
 
 from M2Crypto import Rand, m2, util
@@ -108,6 +109,14 @@ class AuthCookieJar:
     def _hmac(self, key: bytes, data: str) -> str:
         return util.bin_to_hex(m2.hmac(key, data.encode(), m2.sha256()))
 
+    @staticmethod
+    def _same_mac(expected: str, received: str) -> bool:
+        """Compare ASCII MACs without an early-exit string comparison."""
+        try:
+            return compare_digest(expected.encode("ascii"), received.encode("ascii"))
+        except (UnicodeError, AttributeError):
+            return False
+
     def makeCookie(self, expiry: float, data: str) -> AuthCookie:
         """
         Make a cookie
@@ -132,7 +141,7 @@ class AuthCookieJar:
         return (
             (c._expiry == cookie._expiry)
             and (c._data == cookie._data)
-            and (c._mac == cookie._mac)
+            and self._same_mac(c._mac, cookie._mac)
             and (c.output() == cookie.output())
         )
 
@@ -161,10 +170,11 @@ class AuthCookieJar:
             # _hmac() refuses it, and this jar never issued such a cookie.
             log.warning("Cookie data cannot be rebuilt, rejecting")
             return False
-        if _debug and (c2._mac == mac):
+        good_mac = self._same_mac(c2._mac, mac)
+        if _debug and good_mac:
             log.error("cookie_str = %s", cookie_str)
             log.error("c2.isExpired = %s", c2.isExpired())
             log.error("mac = %s", mac)
             log.error("c2._mac = %s", c2._mac)
-            log.error("c2._mac == mac: %s", str(c2._mac == mac))
-        return (not c2.isExpired()) and (c2._mac == mac)
+            log.error("c2._mac == mac: %s", str(good_mac))
+        return (not c2.isExpired()) and good_mac

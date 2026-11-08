@@ -199,6 +199,19 @@ class AuthCookieTestCase(unittest.TestCase):
         cout_with_bel = cout[:40] + "\x07" + cout[41:]
         self.assertFalse(self.jar.isGoodCookieString(cout_with_bel))
 
+    def test_mac_comparison_rejects_malformed_values(self):
+        for received in ("wrong", "", "a" * 500, "\xe9", "\udcff"):
+            self.assertFalse(self.jar._same_mac("expected", received))
+        self.assertTrue(self.jar._same_mac("expected", "expected"))
+        for bad_char in ("\xe9", "\u20ac", "\udc80"):
+            cookie = self.jar.makeCookie(self.exp, self.data)
+            bad_mac = bad_char + cookie.mac()[1:]
+            text = cookie.output(header="").replace(cookie.mac(), bad_mac)
+            self.assertFalse(self.jar.isGoodCookieString(text))
+            self.assertFalse(self.jar.isGoodCookieString(text, _debug=True))
+            cookie._mac = bad_mac
+            self.assertFalse(self.jar.isGoodCookie(cookie))
+
     def test_cookie_str_surrogates(self):
         """Cookie strings with lone surrogates must be rejected.
 

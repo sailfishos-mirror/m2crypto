@@ -160,7 +160,9 @@ class Checker:
                     ).format(expected_fingerprint, observed_fingerprint)
                 )
 
-        if self.host:
+        if self.host is not None:
+            if not self.host:
+                raise WrongHost(expectedHost="", actualHost="", fieldName="commonName")
             self._checkHost(peerCert, self.host)
 
         return True

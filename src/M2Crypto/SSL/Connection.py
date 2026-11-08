@@ -773,5 +773,7 @@ class Connection:
         IP address literals are matched against iPAddress SANs.
         """
         name_str = name.decode("utf-8") if isinstance(name, bytes) else name
+        if not isinstance(name_str, str) or not name_str:
+            raise ValueError("expected hostname must be a non-empty string")
         m2.ssl_set1_host(self.ssl, name_str)
         self.host = name

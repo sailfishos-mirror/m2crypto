@@ -3,7 +3,27 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from M2Crypto import BIO, DH, DSA, EC, EVP, Err, SMIME, X509, m2
+from M2Crypto import BIO, DH, DSA, EC, EVP, Err, SMIME, SSL, X509, m2
+
+
+class ExpectedHostTests(TestCase):
+    """Empty high-level names must not clear peer identity policy."""
+
+    def test_empty_host_preserves_policy(self):
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        try:
+            conn.set1_host("localhost")
+            for name in ("", b"", None):
+                with self.assertRaises(ValueError):
+                    conn.set1_host(name)
+                self.assertEqual(conn.host, "localhost")
+            cert = X509.load_cert("tests/server.pem")
+            with self.assertRaises(SSL.Checker.WrongHost):
+                SSL.Checker.Checker(host="")(cert)
+        finally:
+            conn.close()
+            ctx.close()
 
 
 class ExtensionCleanupTests(TestCase):

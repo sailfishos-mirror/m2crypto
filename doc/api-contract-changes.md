@@ -19,6 +19,20 @@ key error on native failure. Raw generation bindings retain their
 integer return values. `PKCS7.get0_signers()` raises `PKCS7_Error` when
 signer lookup fails rather than returning an empty stack.
 
+## EC key constructors
+
+`EC.pub_key_from_params()`, `EC.pub_key_from_der()` and the raw
+`m2.ec_key_new_by_curve_name()`, `m2.ec_key_from_pubkey_params()` and
+`m2.ec_key_from_pubkey_der()` raise `ECError` for an unknown curve, an
+invalid point or invalid DER. Wrong buffer types raise `TypeError`.
+Previously these surfaced as `SystemError`, or, once CPython had
+specialised the call site, as an exception raised by a later unrelated
+call while the constructor appeared to succeed.
+
+`EC.gen_params()` raises `ECError` for an unknown curve instead of
+`AssertionError`, so the check also holds under `python -O`. The raw PEM
+readers still return `None` on parse failure.
+
 ## Extension contexts
 
 `new_extension()` owns its temporary X509V3 context and frees it on

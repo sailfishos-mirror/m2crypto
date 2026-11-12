@@ -338,10 +338,11 @@ def gen_params(curve: int) -> EC:
     instantiates a EC object from the output.
 
     :param curve: This is the OpenSSL nid of the curve to use.
+
+    :raises ECError: if the curve is not available on this system.
     """
-    assert curve in [
-        x["NID"] for x in m2.ec_get_builtin_curves()
-    ], "Elliptic curve %s is not available on this system." % m2.obj_nid2sn(curve)
+    # ec_key_new_by_curve_name() raises ECError for an unknown curve, so
+    # this check does not depend on assertions being enabled.
     return EC(m2.ec_key_new_by_curve_name(curve), 1)
 
 

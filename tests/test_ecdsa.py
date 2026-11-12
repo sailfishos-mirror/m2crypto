@@ -12,7 +12,7 @@ import logging
 import os
 import os.path
 
-from M2Crypto import EC, Rand
+from M2Crypto import BIO, EC, Rand, m2
 
 from tests import unittest
 from tests.test_ec_curves import tested_curve
@@ -113,23 +113,91 @@ class ECDSATestCase(unittest.TestCase):
         r, s = ec.sign_dsa(self.data)
         assert ec2.verify_dsa(self.data, r, s)
 
+    def assert_clean_error(self, error_type, call, repeat=4):
+        """Repeat call at one call site and require exactly error_type.
+
+        Returning a value with an exception set does not always raise
+        SystemError at the call: once CPython specialises the call site
+        the exception can surface later or be replaced. Repeat the call
+        and check that no exception remains pending afterwards.
+        """
+        for _ in range(repeat):
+            with self.assertRaises(error_type) as cm:
+                call()
+            self.assertNotIsInstance(cm.exception, SystemError)
+            self.assertEqual(m2.err_peek_error(), 0)
+
     def test_pub_key_from_params_invalid(self):
         curve = EC.NID_prime256v1
         ec = EC.gen_params(curve)
         ec.gen_key()
         k = bytearray(ec.pub().get_key())
-        # The pending ECError surfaces wrapped in SystemError, because
-        # the wrapper returns None while the exception is set.
         # unknown curve
-        with self.assertRaises((EC.ECError, SystemError)):
-            EC.pub_key_from_params(0, k)
+        self.assert_clean_error(EC.ECError, lambda: EC.pub_key_from_params(0, k))
+        self.assert_clean_error(
+            EC.ECError, lambda: EC.pub_key_from_params(-1, bytes(k))
+        )
         # point not on the curve
         k[-1] ^= 1
-        with self.assertRaises((EC.ECError, SystemError)):
-            EC.pub_key_from_params(curve, k)
-        # the buffer must have been released on both failure paths,
+        self.assert_clean_error(EC.ECError, lambda: EC.pub_key_from_params(curve, k))
+        # truncated and empty points
+        for point in (bytes(k[:10]), b""):
+            self.assert_clean_error(
+                EC.ECError, lambda: EC.pub_key_from_params(curve, point)
+            )
+        # the buffer must have been released on every failure path,
         # otherwise the bytearray cannot be resized
         k.append(0)
+
+    def test_pub_key_from_params_valid_after_failures(self):
+        curve = EC.NID_prime256v1
+        ec = EC.gen_params(curve)
+        ec.gen_key()
+        point = ec.pub().get_key()
+        bad = point[:-1] + bytes([point[-1] ^ 1])
+        for _ in range(4):
+            with self.assertRaises(EC.ECError):
+                EC.pub_key_from_params(curve, bad)
+            pub = EC.pub_key_from_params(curve, point)
+            self.assertEqual(pub.get_key(), point)
+
+    def test_pub_key_wrong_buffer_type(self):
+        self.assert_clean_error(
+            TypeError, lambda: EC.pub_key_from_params(EC.NID_prime256v1, 5)
+        )
+        self.assert_clean_error(TypeError, lambda: EC.pub_key_from_der(5))
+
+    def test_pub_key_from_der_invalid(self):
+        der = bytearray(EC.load_pub_key(self.pubkey).get_der())
+        for data in (b"\x30\x00", b"", der[:-1]):
+            self.assert_clean_error(EC.ECError, lambda: EC.pub_key_from_der(data))
+        der.append(0)
+
+    def test_gen_params_unknown_curve(self):
+        # No assert: this must also hold under python -O.
+        for nid in (0, -1, 1):
+            self.assert_clean_error(EC.ECError, lambda: EC.gen_params(nid))
+
+    def test_raw_constructors_raise(self):
+        point = EC.load_pub_key(self.pubkey).get_key()
+        self.assert_clean_error(EC.ECError, lambda: m2.ec_key_new_by_curve_name(0))
+        self.assert_clean_error(
+            EC.ECError, lambda: m2.ec_key_from_pubkey_params(0, point)
+        )
+        self.assert_clean_error(EC.ECError, lambda: m2.ec_key_from_pubkey_der(b""))
+
+    def test_pem_readers_keep_none_contract(self):
+        # The raw PEM readers report a parse failure with None, which the
+        # high-level loaders turn into their documented errors.
+        for _ in range(4):
+            bio = BIO.MemoryBuffer(b"not a key")
+            self.assertIsNone(m2.ec_key_read_pubkey(bio._ptr()))
+            m2.err_clear_error()
+            with self.assertRaises(EC.ECError):
+                EC.load_pub_key_bio(BIO.MemoryBuffer(b"not a key"))
+            with self.assertRaises(IOError):
+                EC.load_key_bio(BIO.MemoryBuffer(b"not a key"))
+            m2.err_clear_error()
 
 
 def suite():

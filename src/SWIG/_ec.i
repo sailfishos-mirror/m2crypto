@@ -23,6 +23,12 @@
 
 %apply Pointer NONNULL { EC_KEY * };
 
+/* Every EC_KEY * returned below is newly owned by the caller. Helpers
+ * that fail with a Python exception must raise it rather than return
+ * None; native NULLs without one (EC_KEY_new, the PEM readers) keep
+ * returning None for their high-level callers. */
+M2_OWNED_POINTER_RESULT(EC_KEY, EC_KEY_free)
+
 %rename(ec_key_new) EC_KEY_new;
 extern EC_KEY *EC_KEY_new(void);
 %rename(ec_key_free) EC_KEY_free;
@@ -562,5 +568,6 @@ int ec_key_type_check(EC_KEY *key) {
     return 1;
 }
 %}
+%typemap(out) EC_KEY * ;
 #endif // if OpenSSL version with EC support
 

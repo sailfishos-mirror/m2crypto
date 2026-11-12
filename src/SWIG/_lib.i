@@ -244,6 +244,11 @@ static void m2_PyErr_Msg_Caller(PyObject *err_type, const char* caller) {
     } else {
         PyErr_Format(err_type, "Unknown error in function %s.", caller);
     }
+    /* ERR_get_error() can return 0 for an empty slot while later
+     * entries remain queued (e.g. after EC_GROUP_new_by_curve_name(-1)
+     * on OpenSSL 3.5). Never leave anything behind for a later call to
+     * report as its own failure. */
+    ERR_clear_error();
 }
 
 /* Verification policies belong to their native context/store, never a global.
@@ -728,6 +733,40 @@ BIGNUM *dec_to_bn(PyObject *value) {
     $result=PyLong_FromLong($1);
     if (PyErr_Occurred()) SWIG_fail;
 }
+
+/* Output typemap for helpers returning a newly owned pointer.
+ *
+ * A wrapper must never return a value while a Python exception is set.
+ * On CPython 3.11+ the specialising interpreter does not turn that into
+ * SystemError for METH_O wrappers, so the exception would escape into
+ * whatever Python code runs next. The four cases are:
+ *
+ *   non-NULL, no exception  -> wrap the pointer
+ *   NULL, exception set     -> propagate the exception
+ *   NULL, no exception      -> None (optional results, e.g. PEM readers
+ *                              whose high-level callers check for None)
+ *   non-NULL, exception set -> free the new object, propagate
+ *
+ * Only use it for functions returning owned pointers, and clear it with
+ * "%typemap(out) TYPE *;" after them so it cannot reach getters that
+ * return borrowed pointers.
+ */
+%define M2_OWNED_POINTER_RESULT(TYPE, FREE)
+%typemap(out) TYPE * {
+    PyObject *self = NULL; /* bug in SWIG_NewPointerObj as of 3.0.5 */
+
+    if (PyErr_Occurred()) {
+        if ($1 != NULL)
+            FREE($1);
+        $result = NULL;
+    } else if ($1 == NULL) {
+        Py_INCREF(Py_None);
+        $result = Py_None;
+    } else {
+        $result = SWIG_NewPointerObj($1, $1_descriptor, 0);
+    }
+}
+%enddef
 
 /* Pointer checks. */
 

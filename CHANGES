@@ -1,6 +1,10 @@
 Unreleased
 ----------
 
+- EC.pub_key_from_params(), pub_key_from_der() and gen_params() raise
+  ECError for invalid points, DER and curves instead of SystemError or
+  a deferred exception, also under python -O. gen_params() no longer
+  uses an assert. Failed OpenSSL calls leave no stale queue entries.
 - BIO line reads guard zero and negative sizes, flush propagates failure
   and status, and File.close releases resources even if flushing fails.
 - DH, DSA and EC high-level key generators now raise on native failure;

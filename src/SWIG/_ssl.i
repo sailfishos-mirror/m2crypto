@@ -329,7 +329,14 @@ int ssl_ctx_use_cert(SSL_CTX *ctx, char *file) {
 int ssl_ctx_use_cert_chain(SSL_CTX *ctx, char *file) {
     int i;
 
-    if (!(i = SSL_CTX_use_certificate_chain_file(ctx, file))) {
+    i = SSL_CTX_use_certificate_chain_file(ctx, file);
+    if (PyErr_Occurred()) {
+        /* The context's passphrase callback failed. */
+        m2_raise_from_callback(_ssl_err,
+            "cannot load certificate chain: passphrase callback failed");
+        return -1;
+    }
+    if (!i) {
         m2_PyErr_Msg(_ssl_err);
         return -1;
     }
@@ -340,7 +347,14 @@ int ssl_ctx_use_cert_chain(SSL_CTX *ctx, char *file) {
 int ssl_ctx_use_privkey(SSL_CTX *ctx, char *file) {
     int i;
 
-    if (!(i = SSL_CTX_use_PrivateKey_file(ctx, file, SSL_FILETYPE_PEM))) {
+    i = SSL_CTX_use_PrivateKey_file(ctx, file, SSL_FILETYPE_PEM);
+    if (PyErr_Occurred()) {
+        /* The context's passphrase callback failed. */
+        m2_raise_from_callback(_ssl_err,
+            "cannot load private key: passphrase callback failed");
+        return -1;
+    }
+    if (!i) {
         m2_PyErr_Msg(_ssl_err);
         return -1;
     }

@@ -1039,12 +1039,19 @@ EVP_PKEY *pkey_read_pem(BIO *f, PyObject *pyfunc) {
     Py_DECREF(pyfunc);
 
     if (PyErr_Occurred()) {
+        /* OpenSSL may return a key from a later PEM block. */
         EVP_PKEY_free(pk);
-        pk = NULL;
+        m2_raise_from_callback(_evp_err,
+            "Unable to read private key in function pkey_read_pem: "
+            "passphrase callback failed.");
+        return NULL;
     }
     if (pk == NULL) {
         PyErr_Format(_evp_err,
                      "Unable to read private key in function %s.", __FUNCTION__);
+        /* The message is fixed; do not leave the PEM errors queued for
+         * an unrelated later call to report. */
+        ERR_clear_error();
     }
 
     return pk;
@@ -1060,12 +1067,19 @@ EVP_PKEY *pkey_read_pem_pubkey(BIO *f, PyObject *pyfunc) {
     Py_DECREF(pyfunc);
 
     if (PyErr_Occurred()) {
+        /* OpenSSL may return a key from a later PEM block. */
         EVP_PKEY_free(pk);
-        pk = NULL;
+        m2_raise_from_callback(_evp_err,
+            "Unable to read public key in function pkey_read_pem_pubkey: "
+            "passphrase callback failed.");
+        return NULL;
     }
     if (pk == NULL) {
         PyErr_Format(_evp_err,
                      "Unable to read public key in function %s.", __FUNCTION__);
+        /* The message is fixed; do not leave the PEM errors queued for
+         * an unrelated later call to report. */
+        ERR_clear_error();
     }
 
     return pk;

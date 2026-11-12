@@ -19,6 +19,28 @@ key error on native failure. Raw generation bindings retain their
 integer return values. `PKCS7.get0_signers()` raises `PKCS7_Error` when
 signer lookup fails rather than returning an empty stack.
 
+## Passphrase callbacks
+
+When a passphrase callback raises an `Exception` while a PEM private
+key, public key or DSA parameters are read, the loader raises its usual
+error with the callback's exception as `__cause__`, traceback included:
+
+| Loader | Raised |
+|---|---|
+| `EVP.load_key*()`, `EVP.load_key*_pubkey()` | `EVPError` |
+| `RSA.load_key*()` | `RSAError` |
+| `DSA.load_key*()`, `load_pub_key*()`, `load_params*()` | `DSAError` |
+| `EC.load_key*()` | `OSError`, as for other EC private-key failures |
+| `SSL.Context.load_cert_chain()` | `SSLError` |
+
+The raw `m2` readers behave the same way. Previously the callback's
+exception was discarded. `KeyboardInterrupt`, `SystemExit` and other
+`BaseException`s now propagate unchanged instead of becoming load errors.
+
+OpenSSL 3 can ask for a passphrase again after the callback failed.
+M2Crypto declines those requests without calling the callback, so an
+interactive callback no longer prompts a second time after Ctrl-C or EOF.
+
 ## EC key constructors
 
 `EC.pub_key_from_params()`, `EC.pub_key_from_der()` and the raw

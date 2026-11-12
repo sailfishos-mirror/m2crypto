@@ -49,6 +49,9 @@ void rsa_init(PyObject *rsa_err) {
 }
 %}
 
+/* NULL with RSAError for a callback failure; None for a parse failure,
+ * which RSA.load_key_bio() reports from the OpenSSL queue. */
+M2_OWNED_POINTER_RESULT(RSA, RSA_free)
 %inline %{
 RSA *rsa_read_key(BIO *f, PyObject *pyfunc) {
     RSA *rsa;
@@ -59,13 +62,15 @@ RSA *rsa_read_key(BIO *f, PyObject *pyfunc) {
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
     if (PyErr_Occurred()) {
+        /* OpenSSL may return a key from a later PEM block. */
         RSA_free(rsa);
-        PyErr_Clear();
+        m2_raise_from_callback(_rsa_err, "passphrase callback failed");
         return NULL;
     }
     return rsa;
 }
 %}
+%typemap(out) RSA * ;
 
 %inline %{
 int rsa_write_key(RSA *rsa, BIO *f, EVP_CIPHER *cipher, PyObject *pyfunc) {

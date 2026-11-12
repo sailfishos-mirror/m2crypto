@@ -9,11 +9,21 @@ import base64
 import hashlib
 import io
 import logging
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
+import traceback
+
+try:
+    import resource
+except ImportError:  # not available on Windows
+    resource = None  # type: ignore[assignment]
 
 from binascii import a2b_hex, b2a_hex, hexlify, unhexlify
 
-from M2Crypto import BIO, DSA, EVP, RSA, EC, Rand, m2, util
+from M2Crypto import BIO, DSA, EVP, RSA, EC, SSL, Rand, m2, util
 from tests import unittest
 from tests.fips import fips_mode
 
@@ -518,58 +528,6 @@ class EVPTestCase(unittest.TestCase):
         pubkey.verify_update(b"test  message")
         self.assertEqual(pubkey.verify_final(sig), 1)
 
-    def test_pem_readers_preserve_callback_exception(self):
-        def encrypted_block(label):
-            return (
-                f"-----BEGIN {label}-----\n"
-                "Proc-Type: 4,ENCRYPTED\n"
-                "DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n"
-                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
-                f"-----END {label}-----\n"
-            ).encode()
-
-        def fail_passphrase(_verify):
-            raise ValueError("passphrase callback failed")
-
-        loaders = (
-            (
-                "RSA PRIVATE KEY",
-                "tests/rsa.priv.pem",
-                EVP.load_key_string,
-                EVP.EVPError,
-            ),
-            (
-                "PUBLIC KEY",
-                "tests/rsa.pub.pem",
-                EVP.load_key_string_pubkey,
-                EVP.EVPError,
-            ),
-            (
-                "RSA PRIVATE KEY",
-                "tests/rsa.priv.pem",
-                RSA.load_key_string,
-                RSA.RSAError,
-            ),
-            (
-                "DSA PRIVATE KEY",
-                "tests/dsa.priv.pem",
-                lambda pem, cb: DSA.load_key_bio(BIO.MemoryBuffer(pem), cb),
-                DSA.DSAError,
-            ),
-            (
-                "EC PRIVATE KEY",
-                "tests/ec.priv.pem",
-                lambda pem, cb: EC.load_key_string(pem.decode("ascii"), cb),
-                IOError,
-            ),
-        )
-        for label, path, load, error_type in loaders:
-            with open(path, "rb") as f:
-                valid_key = f.read()
-            with self.subTest(label=label, path=path):
-                with self.assertRaises(error_type):
-                    load(encrypted_block(label) + valid_key, fail_passphrase)
-
     def test_public_key_reader_does_not_prompt(self):
         pem = (
             b"-----BEGIN PUBLIC KEY-----\n"
@@ -578,8 +536,10 @@ class EVPTestCase(unittest.TestCase):
             + b"A" * 64
             + b"\n-----END PUBLIC KEY-----\n"
         )
-        with self.assertRaises((EVP.EVPError, SystemError)):
-            EVP.load_key_string_pubkey(pem)
+        for _ in range(3):
+            with self.assertRaises(EVP.EVPError):
+                EVP.load_key_string_pubkey(pem)
+            self.assertEqual(m2.err_peek_error(), 0)
 
     def test_load_bad(self):
         with self.assertRaises(BIO.BIOError):
@@ -627,6 +587,219 @@ class EVPTestCase(unittest.TestCase):
         res = {"data": data, "sign": signature}
         self.assertTrue(verify(res))  # works fine
         self.assertTrue(verify(res))  # segmentation fault in *verify_final*
+
+
+class PEMCallbackExceptionTests(unittest.TestCase):
+    """A failing passphrase callback must be reported, not discarded."""
+
+    password = b"passphrase"
+
+    @staticmethod
+    def encrypted_block(label):
+        return (
+            "-----BEGIN %s-----\n"
+            "Proc-Type: 4,ENCRYPTED\n"
+            "DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n"
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+            "-----END %s-----\n" % (label, label)
+        ).encode()
+
+    def encrypted(self, obj):
+        bio = BIO.MemoryBuffer()
+        obj.save_key_bio(bio, cipher="aes_128_cbc", callback=lambda *a: self.password)
+        return bio.read()
+
+    @staticmethod
+    def read(path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    def loaders(self):
+        """(name, load(data, callback), outer error, failing input, control)"""
+        evp_pem = self.encrypted(EVP.load_key("tests/rsa.priv.pem"))
+        rsa_pem = self.encrypted(RSA.load_key("tests/rsa.priv.pem"))
+        dsa_pem = self.encrypted(DSA.load_key("tests/dsa.priv.pem"))
+        ec_pem = self.encrypted(EC.load_key("tests/ec.priv.pem"))
+        rsa_pub = self.read("tests/rsa.pub.pem")
+        dsa_pub = self.read("tests/dsa.pub.pem")
+        dsa_params = self.read("tests/dsa.param.pem")
+        crafted_pub = self.encrypted_block("FOO") + rsa_pub
+        return (
+            ("EVP private", EVP.load_key_string, EVP.EVPError, evp_pem, evp_pem),
+            (
+                "EVP public",
+                EVP.load_key_string_pubkey,
+                EVP.EVPError,
+                crafted_pub,
+                rsa_pub,
+            ),
+            ("RSA private", RSA.load_key_string, RSA.RSAError, rsa_pem, rsa_pem),
+            (
+                "DSA private",
+                lambda pem, cb: DSA.load_key_bio(BIO.MemoryBuffer(pem), cb),
+                DSA.DSAError,
+                dsa_pem,
+                dsa_pem,
+            ),
+            (
+                "DSA public",
+                lambda pem, cb: DSA.load_pub_key_bio(BIO.MemoryBuffer(pem), cb),
+                DSA.DSAError,
+                self.encrypted_block("PUBLIC KEY") + dsa_pub,
+                dsa_pub,
+            ),
+            (
+                "DSA parameters",
+                lambda pem, cb: DSA.load_params_bio(BIO.MemoryBuffer(pem), cb),
+                DSA.DSAError,
+                self.encrypted_block("DSA PARAMETERS") + dsa_params,
+                dsa_params,
+            ),
+            (
+                # EC private-key loading keeps reporting OSError.
+                "EC private",
+                lambda pem, cb: EC.load_key_bio(BIO.MemoryBuffer(pem), cb),
+                OSError,
+                ec_pem,
+                ec_pem,
+            ),
+        )
+
+    def setUp(self):
+        m2.err_clear_error()
+
+    def test_callback_exception_is_cause(self):
+        for name, load, error_type, data, _ in self.loaders():
+            with self.subTest(loader=name):
+                for _ in range(3):
+                    calls = []
+                    original = ValueError("callback failure")
+
+                    def callback(*args):
+                        calls.append(args)
+                        raise original
+
+                    with self.assertRaises(error_type) as cm:
+                        load(data, callback)
+                    self.assertNotIsInstance(cm.exception, SystemError)
+                    self.assertIs(cm.exception.__cause__, original)
+                    # OpenSSL retries after a failure; Python must not run
+                    # again with the first exception pending.
+                    self.assertEqual(len(calls), 1)
+                    frames = traceback.extract_tb(original.__traceback__)
+                    self.assertIn("callback", [frame[2] for frame in frames])
+                    self.assertEqual(m2.err_peek_error(), 0)
+
+    def test_successful_controls(self):
+        for name, load, _, _, control in self.loaders():
+            with self.subTest(loader=name):
+                for _ in range(3):
+                    self.assertIsNotNone(load(control, lambda *a: self.password))
+                    self.assertEqual(m2.err_peek_error(), 0)
+
+    def test_base_exceptions_propagate_unchanged(self):
+        for name, load, _, data, _ in self.loaders():
+            with self.subTest(loader=name):
+                original = KeyboardInterrupt()
+
+                def callback(*args):
+                    raise original
+
+                with self.assertRaises(KeyboardInterrupt) as cm:
+                    load(data, callback)
+                self.assertIs(cm.exception, original)
+                self.assertEqual(m2.err_peek_error(), 0)
+
+    def test_non_bytes_result(self):
+        for name, load, error_type, data, _ in self.loaders():
+            with self.subTest(loader=name):
+                with self.assertRaises(error_type) as cm:
+                    load(data, lambda *a: "not bytes")
+                self.assertIsInstance(cm.exception.__cause__, RuntimeError)
+
+    def test_ssl_context_key_loading(self):
+        tmpdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmpdir)
+        with open("tests/server.pem", "rb") as f:
+            text = f.read()
+        begin = text.index(b"-----BEGIN CERTIFICATE-----")
+        end = text.index(b"-----END CERTIFICATE-----") + 26
+        key = self.encrypted(RSA.load_key("tests/server.pem"))
+        path = os.path.join(tmpdir, "server.pem")
+        with open(path, "wb") as f:
+            f.write(text[begin:end] + b"\n" + key)
+
+        calls = []
+        original = ValueError("callback failure")
+
+        def callback(*args):
+            calls.append(args)
+            raise original
+
+        with self.assertRaises(SSL.SSLError) as cm:
+            SSL.Context().load_cert_chain(path, callback=callback)
+        self.assertIs(cm.exception.__cause__, original)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(m2.err_peek_error(), 0)
+        SSL.Context().load_cert_chain(path, callback=lambda *a: self.password)
+
+    @unittest.skipUnless(resource is not None, "needs the resource module")
+    def test_repeated_crafted_loads_release_keys(self):
+        # One large public key behind an ENCRYPTED block: before the fix
+        # every load with a raising callback kept the parsed key.
+        modulus_bytes, loads = 8192, 2000
+        script = (
+            "import resource, sys\n"
+            "from M2Crypto import EVP\n"
+            "pem = open(sys.argv[1], 'rb').read()\n"
+            "def callback(*args):\n"
+            "    raise EOFError('no terminal')\n"
+            "for _ in range(int(sys.argv[2])):\n"
+            "    try:\n"
+            "        EVP.load_key_string_pubkey(pem, callback=callback)\n"
+            "    except EVP.EVPError:\n"
+            "        pass\n"
+            "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)\n"
+        )
+
+        def der(tag, body):
+            return bytes([tag, 0x82]) + len(body).to_bytes(2, "big") + body
+
+        modulus = b"\xc1" + b"\x5a" * (modulus_bytes - 2) + b"\x01"
+        rsa_key = der(0x30, der(0x02, b"\x00" + modulus) + unhexlify("0203010001"))
+        spki = der(
+            0x30,
+            unhexlify("300d06092a864886f70d0101010500") + der(0x03, b"\x00" + rsa_key),
+        )
+        public = (
+            b"-----BEGIN PUBLIC KEY-----\n"
+            + base64.encodebytes(spki)
+            + b"-----END PUBLIC KEY-----\n"
+        )
+        tmpdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmpdir)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+        peaks = []
+        for name, pem in (
+            ("plain", public),
+            ("crafted", self.encrypted_block("FOO") + public),
+        ):
+            path = os.path.join(tmpdir, name + ".pem")
+            with open(path, "wb") as f:
+                f.write(pem)
+            result = subprocess.run(
+                [sys.executable, "-c", script, path, str(loads)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=120,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            peaks.append(int(result.stdout))
+        # ru_maxrss is in KiB on Linux. A leak retains about one modulus
+        # per load (16 MiB here); allow a quarter of that for noise.
+        growth = (peaks[1] - peaks[0]) * 1024
+        self.assertLess(growth, modulus_bytes * loads // 4)
 
 
 class CipherTestCase(unittest.TestCase):
@@ -1100,6 +1273,9 @@ class HMACTestCase(unittest.TestCase):
 def suite():
     suite = unittest.TestSuite()
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(EVPTestCase))
+    suite.addTest(
+        unittest.TestLoader().loadTestsFromTestCase(PEMCallbackExceptionTests)
+    )
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(CipherTestCase))
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(PBKDF2TestCase))
     suite.addTest(unittest.TestLoader().loadTestsFromTestCase(HMACTestCase))

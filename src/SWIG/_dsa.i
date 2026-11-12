@@ -93,8 +93,11 @@ DSA *dsa_read_params(BIO *f, PyObject *pyfunc) {
     Py_DECREF(pyfunc);
 
     if (PyErr_Occurred()) {
+        /* OpenSSL may return an object from a later PEM block. */
         DSA_free(ret);
-        ret = NULL;
+        m2_raise_from_callback(_dsa_err,
+            "failed to load DSA parameters: passphrase callback failed");
+        return NULL;
     }
     if (ret == NULL) {
         m2_PyErr_Msg(_dsa_err);
@@ -113,8 +116,11 @@ DSA *dsa_read_key(BIO *f, PyObject *pyfunc) {
     Py_DECREF(pyfunc);
 
     if (PyErr_Occurred()) {
+        /* OpenSSL may return an object from a later PEM block. */
         DSA_free(ret);
-        ret = NULL;
+        m2_raise_from_callback(_dsa_err,
+            "failed to load DSA key: passphrase callback failed");
+        return NULL;
     }
     if (ret == NULL) {
         m2_PyErr_Msg(_dsa_err);
@@ -133,8 +139,11 @@ DSA *dsa_read_pub_key(BIO *f, PyObject *pyfunc) {
     Py_DECREF(pyfunc);
 
     if (PyErr_Occurred()) {
+        /* OpenSSL may return an object from a later PEM block. */
         DSA_free(ret);
-        ret = NULL;
+        m2_raise_from_callback(_dsa_err,
+            "failed to load DSA public key: passphrase callback failed");
+        return NULL;
     }
     if (ret == NULL) {
         m2_PyErr_Msg(_dsa_err);

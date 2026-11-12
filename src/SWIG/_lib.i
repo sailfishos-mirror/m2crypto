@@ -500,6 +500,14 @@ int passphrase_callback(char *buf, int num, int v, void *arg) {
     PyGILState_STATE gilstate;
 
     gilstate = PyGILState_Ensure();
+    /* OpenSSL may ask again after this callback has failed (OpenSSL 3
+     * decoders retry, so one encrypted key can call it twice). Calling
+     * Python with an exception pending is invalid and would replace the
+     * first exception, so keep it and decline. */
+    if (PyErr_Occurred()) {
+        PyGILState_Release(gilstate);
+        return -1;
+    }
     cbfunc = (PyObject *)arg;
     argv = Py_BuildValue("(i)", v);
     /* PyObject_CallObject sets exception, if needed. */
@@ -526,6 +534,45 @@ int passphrase_callback(char *buf, int num, int v, void *arg) {
     Py_DECREF(ret);
     PyGILState_Release(gilstate);
     return len;
+}
+
+/* Report a passphrase callback failure from a PEM reader.
+ *
+ * Call with the callback's exception pending, after freeing anything
+ * OpenSSL returned. An Exception is replaced by err_type(msg) with the
+ * callback's exception, traceback included, as __cause__, so callers
+ * catching the module error still do. KeyboardInterrupt, SystemExit and
+ * other BaseExceptions stay pending unchanged. OpenSSL's queue, which
+ * holds the resulting PEM errors, is emptied either way.
+ */
+static void m2_raise_from_callback(PyObject *err_type, const char *msg) {
+    PyObject *type = NULL, *value = NULL, *traceback = NULL;
+    PyObject *outer_type = NULL, *outer = NULL, *outer_traceback = NULL;
+
+    ERR_clear_error();
+    if (!PyErr_ExceptionMatches(PyExc_Exception))
+        return;
+
+    PyErr_Fetch(&type, &value, &traceback);
+    PyErr_NormalizeException(&type, &value, &traceback);
+    if (value != NULL && traceback != NULL)
+        PyException_SetTraceback(value, traceback);
+
+    PyErr_SetString(err_type, msg);
+    PyErr_Fetch(&outer_type, &outer, &outer_traceback);
+    PyErr_NormalizeException(&outer_type, &outer, &outer_traceback);
+    if (outer != NULL && value != NULL) {
+        /* Both setters steal a reference. */
+        Py_INCREF(value);
+        PyException_SetContext(outer, value);
+        Py_INCREF(value);
+        PyException_SetCause(outer, value);
+    }
+    PyErr_Restore(outer_type, outer, outer_traceback);
+
+    Py_XDECREF(type);
+    Py_XDECREF(value);
+    Py_XDECREF(traceback);
 }
 
 /* Callback for the PEM readers of objects which are never encrypted

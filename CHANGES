@@ -57,8 +57,12 @@ Unreleased
 - Invalidate X509 store-context wrappers after verification callbacks;
   certificates returned by the callback are independent copies.
 
-- Treat password callback failures as PEM load failures and free any
-  key OpenSSL returned while a callback exception was pending.
+- Report password callback failures from PEM readers as the module's
+  load error (EVPError, RSAError, DSAError, OSError for EC private keys,
+  SSLError for SSL.Context) with the callback's exception as __cause__,
+  and free any key OpenSSL returned meanwhile. KeyboardInterrupt and
+  other BaseExceptions propagate unchanged. A failed callback is not
+  called again when OpenSSL retries, and no PEM errors stay queued.
 
 - Clear stale OpenSSL errors before parsing DH and DSA MPI parameters,
   and preserve the parser's error when malformed input is rejected.

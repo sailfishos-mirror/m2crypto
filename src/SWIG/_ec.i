@@ -282,8 +282,11 @@ EC_KEY *ec_key_read_bio(BIO *f, PyObject *pyfunc) {
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
     if (PyErr_Occurred()) {
+        /* OpenSSL may return a key from a later PEM block. EC private
+         * key loading has always reported failure as OSError. */
         EC_KEY_free(ret);
-        PyErr_Clear();
+        m2_raise_from_callback(PyExc_OSError,
+            "Cannot read EC key pair: passphrase callback failed");
         return NULL;
     }
     return ret;

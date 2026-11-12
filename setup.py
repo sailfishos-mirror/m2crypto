@@ -405,6 +405,11 @@ else:
 m2crypto = setuptools.Extension(
     name="M2Crypto._m2crypto",
     sources=["src/SWIG/_m2crypto.i"],
+    # build_ext skips the extension, SWIG included, while
+    # the built module is newer than all its sources and there
+    # no sign of dependency between _m2crypto.i and other *.i files
+    # x509_v_flag.h is left out: it is rewritten on every run.
+    depends=sorted(glob.glob("src/SWIG/_*.i") + glob.glob("src/SWIG/_*.h")),
     extra_compile_args=list(x_comp_args),
     # Uncomment to build Universal Mac binaries
     # extra_link_args =

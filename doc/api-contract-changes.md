@@ -45,6 +45,31 @@ insertion previously returned 0. `remove_session()` still looks up the
 cached session by its ID. This behaviour is tested with TLS 1.2
 resumption and independent cache removal.
 
+## HTTPS openers
+
+`m2urllib2.build_opener(ssl_context, *handlers)` never discards a
+supplied context. Without an explicit HTTPS handler it installs an
+M2Crypto `HTTPSHandler` using `ssl_context`. An M2Crypto handler class
+or subclass passed with `ssl_context` is constructed as
+`Handler(ssl_context=ssl_context)`. `TypeError` is raised if the
+constructor rejects that argument, and `ValueError` if the handler
+does not use the context.
+
+These combinations now raise `ValueError` before any network I/O:
+
+- `ssl_context` with an HTTPS handler instance, M2Crypto or stdlib.
+- `ssl_context` with the `urllib.request.HTTPSHandler` class.
+- More than one HTTPS handler.
+
+Configure the handler's own context instead, or pass `None` as
+`ssl_context`. Without `ssl_context` explicit handlers are used
+unchanged. A non-`SSL.Context` value for `ssl_context` raises
+`TypeError`. Repeated subclasses of the same default handler, such as
+two `ProxyHandler` instances, are accepted as in `urllib.request`.
+
+`build_opener()` without a context still uses a default `SSL.Context`,
+which does not verify peers.
+
 ## ENGINE references
 
 `Engine.init()` is idempotent while the wrapper holds a functional

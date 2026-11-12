@@ -1,6 +1,7 @@
 """Regression tests for the remaining private P1 findings."""
 
 from unittest import mock
+import urllib.error
 import urllib.request
 import os
 import socket
@@ -10,7 +11,7 @@ import gc
 import weakref
 
 from M2Crypto import BIO, DH, EC, EVP, SSL, X509, ftpslib, httpslib, m2, m2urllib2
-from tests import unittest
+from tests import loopback, unittest
 
 
 class X509VerificationTests(unittest.TestCase):
@@ -552,33 +553,228 @@ class CallbackIsolationTests(unittest.TestCase):
             self.assertFalse(thread.is_alive())
 
 
-class OpenerPolicyTests(unittest.TestCase):
-    """Explicit HTTPS handlers must not be shadowed by a default."""
+def _verifying_context(cafile=None):
+    ctx = SSL.Context()
+    ctx.set_verify(SSL.verify_peer | SSL.verify_fail_if_no_peer_cert, 9)
+    if cafile is not None:
+        ctx.load_verify_locations(cafile)
+    return ctx
 
-    def test_explicit_https_handlers(self):
+
+class OpenerPolicyTests(unittest.TestCase):
+    """Explicit HTTPS handlers must not be shadowed or lose a context."""
+
+    @staticmethod
+    def https_handlers(opener):
+        return [
+            h
+            for h in opener.handlers
+            if isinstance(h, (m2urllib2.HTTPSHandler, urllib.request.HTTPSHandler))
+        ]
+
+    def test_context_only(self):
+        context = SSL.Context()
+        handlers = self.https_handlers(m2urllib2.build_opener(context))
+        self.assertEqual(len(handlers), 1)
+        self.assertIs(handlers[0].ctx, context)
+
+    def test_context_with_handler_class(self):
+        class Handler(m2urllib2.HTTPSHandler):
+            pass
+
+        context = _verifying_context()
+        for klass in (m2urllib2.HTTPSHandler, Handler):
+            handlers = self.https_handlers(m2urllib2.build_opener(context, klass))
+            self.assertEqual(len(handlers), 1)
+            self.assertIsInstance(handlers[0], klass)
+            self.assertIs(handlers[0].ctx, context)
+            self.assertEqual(handlers[0].ctx.get_verify_mode() & SSL.verify_peer, 1)
+
+    def test_handler_class_must_accept_context(self):
+        context = SSL.Context()
+
+        class NoContext(m2urllib2.HTTPSHandler):
+            def __init__(self):
+                m2urllib2.HTTPSHandler.__init__(self)
+
+        class IgnoresContext(m2urllib2.HTTPSHandler):
+            def __init__(self, ssl_context=None):
+                m2urllib2.HTTPSHandler.__init__(self)
+
+        with self.assertRaises(TypeError) as cm:
+            m2urllib2.build_opener(context, NoContext)
+        message = str(cm.exception)
+        self.assertIn("NoContext(ssl_context=ssl_context)", message)
+        self.assertIn("unexpected keyword argument", message)
+        self.assertIn("pass the instance with ssl_context=None", message)
+        self.assertIsInstance(cm.exception.__cause__, TypeError)
+        with self.assertRaises(ValueError) as cm:
+            m2urllib2.build_opener(context, IgnoresContext)
+        message = str(cm.exception)
+        self.assertIn("IgnoresContext(ssl_context=ssl_context) did not use", message)
+        self.assertIn("pass the instance with ssl_context=None", message)
+
+    def test_context_conflicts_rejected(self):
+        context = SSL.Context()
+        for supplied, expected in (
+            (
+                m2urllib2.HTTPSHandler(SSL.Context()),
+                "an instance of M2Crypto.m2urllib2.HTTPSHandler, which "
+                "already has its own SSL context",
+            ),
+            (
+                m2urllib2.HTTPSHandler(context),
+                "an instance of M2Crypto.m2urllib2.HTTPSHandler, which "
+                "already has its own SSL context",
+            ),
+            (
+                urllib.request.HTTPSHandler,
+                "the class urllib.request.HTTPSHandler. That handler uses "
+                "Python's ssl module",
+            ),
+            (
+                urllib.request.HTTPSHandler(),
+                "an instance of urllib.request.HTTPSHandler. That handler "
+                "uses Python's ssl module",
+            ),
+        ):
+            with self.subTest(supplied=supplied):
+                with self.assertRaises(ValueError) as cm:
+                    m2urllib2.build_opener(context, supplied)
+                message = str(cm.exception)
+                self.assertIn("given both ssl_context and " + expected, message)
+                self.assertIn("ssl_context=None", message)
+
+    def test_multiple_https_handlers_rejected(self):
+        for ssl_context in (None, SSL.Context()):
+            with self.assertRaisesRegex(ValueError, "given 2 HTTPS handlers"):
+                m2urllib2.build_opener(
+                    ssl_context, m2urllib2.HTTPSHandler, m2urllib2.HTTPSHandler
+                )
+        with self.assertRaises(ValueError) as cm:
+            m2urllib2.build_opener(
+                None,
+                m2urllib2.HTTPSHandler(SSL.Context()),
+                urllib.request.HTTPSHandler(),
+            )
+        self.assertIn(
+            "(an instance of M2Crypto.m2urllib2.HTTPSHandler; an instance "
+            "of urllib.request.HTTPSHandler)",
+            str(cm.exception),
+        )
+        self.assertIn("Pass exactly one HTTPS handler", str(cm.exception))
+
+    def test_explicit_handlers_without_context(self):
         class Handler(m2urllib2.HTTPSHandler):
             pass
 
         context = SSL.Context()
+        instance = m2urllib2.HTTPSHandler(context)
+        stdlib_instance = urllib.request.HTTPSHandler()
         for supplied in (
             Handler,
-            Handler(context),
+            instance,
             urllib.request.HTTPSHandler,
-            urllib.request.HTTPSHandler(),
+            stdlib_instance,
         ):
-            opener = m2urllib2.build_opener(context, supplied)
-            handlers = [
-                h
-                for h in opener.handlers
-                if isinstance(h, (m2urllib2.HTTPSHandler, urllib.request.HTTPSHandler))
-            ]
+            handlers = self.https_handlers(m2urllib2.build_opener(None, supplied))
             self.assertEqual(len(handlers), 1)
-            if not isinstance(supplied, type):
+            if isinstance(supplied, type):
+                self.assertIsInstance(handlers[0], supplied)
+            else:
                 self.assertIs(handlers[0], supplied)
-        opener = m2urllib2.build_opener(context)
-        self.assertIs(
-            next(
-                h for h in opener.handlers if isinstance(h, m2urllib2.HTTPSHandler)
-            ).ctx,
-            context,
+        opener = m2urllib2.build_opener(None, instance)
+        self.assertIs(self.https_handlers(opener)[0].ctx, context)
+
+    def test_repeated_default_handler_subclasses(self):
+        # urllib.request.build_opener() accepts these; a list-based skip
+        # used to remove ProxyHandler twice and raise ValueError.
+        proxies = {"http": "http://127.0.0.1:9"}
+        opener = m2urllib2.build_opener(
+            None,
+            urllib.request.ProxyHandler(proxies),
+            urllib.request.ProxyHandler(proxies),
         )
+        proxies = [
+            h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)
+        ]
+        self.assertEqual(len(proxies), 2)
+
+    def test_non_context_rejected(self):
+        with self.assertRaisesRegex(
+            TypeError, "must be an M2Crypto.SSL.Context or None, not object"
+        ):
+            m2urllib2.build_opener(object())
+
+
+class OpenerVerificationTests(unittest.TestCase):
+    """Every verifying handler form must verify on the wire."""
+
+    def setUp(self):
+        class Handler(m2urllib2.HTTPSHandler):
+            pass
+
+        self.Handler = Handler
+
+    def forms(self, ctx):
+        no_proxy = urllib.request.ProxyHandler({})
+        return (
+            ("context", lambda: m2urllib2.build_opener(ctx, no_proxy)),
+            (
+                "instance",
+                lambda: m2urllib2.build_opener(
+                    None, no_proxy, m2urllib2.HTTPSHandler(ctx)
+                ),
+            ),
+            (
+                "context+class",
+                lambda: m2urllib2.build_opener(ctx, no_proxy, m2urllib2.HTTPSHandler),
+            ),
+            (
+                "context+subclass",
+                lambda: m2urllib2.build_opener(ctx, no_proxy, self.Handler),
+            ),
+            (
+                "subclass instance",
+                lambda: m2urllib2.build_opener(None, no_proxy, self.Handler(ctx)),
+            ),
+        )
+
+    def fetch(self, build, host="localhost"):
+        with loopback.HTTPSServer(timeout=3) as server:
+            url = "https://%s:%d/" % (host, server.port)
+            try:
+                response = build().open(url, timeout=5)
+                try:
+                    return response.read(), server
+                finally:
+                    response.close()
+            except (
+                urllib.error.URLError,
+                SSL.SSLError,
+                SSL.Checker.SSLVerificationError,
+            ) as err:
+                return err, server
+
+    def test_trusted_peer_accepted(self):
+        for name, build in self.forms(_verifying_context(loopback.CA_CERT)):
+            with self.subTest(form=name):
+                result, server = self.fetch(build)
+                self.assertEqual(result, b"loopback-body")
+                self.assertEqual(len(server.requests), 1)
+
+    def test_untrusted_peer_rejected(self):
+        # The context verifies peers but trusts no CA.
+        for name, build in self.forms(_verifying_context()):
+            with self.subTest(form=name):
+                result, server = self.fetch(build)
+                self.assertIsInstance(result, Exception)
+                self.assertEqual(server.requests, [])
+
+    def test_wrong_host_rejected(self):
+        # Trusted chain, but the certificate names localhost, not 127.0.0.1.
+        for name, build in self.forms(_verifying_context(loopback.CA_CERT)):
+            with self.subTest(form=name):
+                result, server = self.fetch(build, host="127.0.0.1")
+                self.assertIsInstance(result, Exception)
+                self.assertEqual(server.requests, [])

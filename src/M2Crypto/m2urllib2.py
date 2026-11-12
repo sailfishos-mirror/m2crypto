@@ -184,6 +184,48 @@ class HTTPSHandler(AbstractHTTPHandler):  # type: ignore [no-redef]
     https_request = AbstractHTTPHandler.do_request_
 
 
+def _handler_name(handler) -> str:
+    """Name an HTTPS handler class or instance for error messages."""
+    klass = handler if isinstance(handler, type) else type(handler)
+    name = "%s.%s" % (klass.__module__, klass.__qualname__)
+    if klass is StdlibHTTPSHandler:
+        name = "urllib.request.HTTPSHandler"
+    if isinstance(handler, type):
+        return "the class %s" % name
+    return "an instance of %s" % name
+
+
+def _https_handler_with_context(
+    klass: Type[HTTPSHandler], ssl_context: SSL.Context
+) -> HTTPSHandler:
+    """Instantiate an M2Crypto HTTPS handler class with ``ssl_context``.
+
+    A subclass whose constructor rejects the argument raises TypeError.
+    One that accepts the argument but does not use it is rejected too,
+    so a supplied verifying context can never be dropped silently.
+    """
+    try:
+        handler = klass(ssl_context=ssl_context)  # type: ignore[call-arg]
+    except TypeError as err:
+        raise TypeError(
+            "build_opener() was given ssl_context and %s, so it must call "
+            "%s(ssl_context=ssl_context), which failed: %s. Construct the "
+            "handler yourself and pass the instance with ssl_context=None."
+            % (_handler_name(klass), klass.__qualname__, err)
+        ) from err
+    if getattr(handler, "ctx", None) is not ssl_context:
+        raise ValueError(
+            "build_opener() was given ssl_context and %s, but "
+            "%s(ssl_context=ssl_context) did not use that context (its ctx "
+            "attribute is a different object), so HTTPS requests would "
+            "not use the TLS settings passed to build_opener(). Pass "
+            "ssl_context on to HTTPSHandler.__init__(), or construct the "
+            "handler yourself and pass the instance with ssl_context=None."
+            % (_handler_name(klass), klass.__qualname__)
+        )
+    return handler
+
+
 # Copied from urllib2 with modifications for ssl
 def build_opener(  # type: ignore [no-redef]
     ssl_context: Optional[SSL.Context] = None, *handlers
@@ -194,13 +236,70 @@ def build_opener(  # type: ignore [no-redef]
     for HTTP and FTP.
 
     If any of the handlers passed as arguments are subclasses of the
-    default handlers, the default handlers will not be used. An explicit
-    HTTPS handler takes precedence over ssl_context, which configures only
-    the default M2Crypto HTTPS handler.
+    default handlers, the default handlers will not be used.
+
+    HTTPS handling follows these rules, so that no TLS configuration
+    supplied by the caller is silently discarded:
+
+    - Without an explicit HTTPS handler, an M2Crypto HTTPSHandler using
+      ``ssl_context`` is installed.
+    - At most one HTTPS handler (M2Crypto or urllib.request) may be
+      passed; several raise ValueError.
+    - With ``ssl_context``, an M2Crypto HTTPSHandler class or subclass
+      is instantiated with ``ssl_context=ssl_context``. TypeError is
+      raised if its constructor rejects that argument and ValueError
+      if the resulting handler does not use the context.
+    - ``ssl_context`` together with an HTTPS handler instance, or with
+      urllib.request.HTTPSHandler, raises ValueError because the two
+      TLS configurations conflict.
+    - Without ``ssl_context``, explicit handlers are used unchanged.
+
+    Handlers that implement https_open() without subclassing an HTTPS
+    handler are added after the default M2Crypto handler, as in
+    urllib.request.build_opener(), and therefore do not replace it.
     """
 
     def isclass(obj):
         return isinstance(obj, type) or hasattr(obj, "__bases__")
+
+    if ssl_context is not None and not isinstance(ssl_context, SSL.Context):
+        raise TypeError(
+            "build_opener() ssl_context must be an M2Crypto.SSL.Context or "
+            "None, not %s" % type(ssl_context).__name__
+        )
+
+    https_types = (HTTPSHandler, StdlibHTTPSHandler)
+    supplied_https = [
+        h
+        for h in handlers
+        if (issubclass(h, https_types) if isclass(h) else isinstance(h, https_types))
+    ]
+    if len(supplied_https) > 1:
+        raise ValueError(
+            "build_opener() was given %d HTTPS handlers (%s). Only one can "
+            "handle https:// URLs, so it would be unclear whose TLS "
+            "settings apply. Pass exactly one HTTPS handler."
+            % (len(supplied_https), "; ".join(map(_handler_name, supplied_https)))
+        )
+    if ssl_context is not None and supplied_https:
+        h = supplied_https[0]
+        if not isclass(h) and isinstance(h, HTTPSHandler):
+            raise ValueError(
+                "build_opener() was given both ssl_context and %s, which "
+                "already has its own SSL context. It would be unclear which "
+                "context should verify HTTPS servers. Either pass the "
+                "handler with ssl_context=None, or pass the handler class "
+                "instead of an instance so it is built with ssl_context."
+                % _handler_name(h)
+            )
+        if not issubclass(h if isclass(h) else type(h), HTTPSHandler):
+            raise ValueError(
+                "build_opener() was given both ssl_context and %s. That "
+                "handler uses Python's ssl module and cannot use an "
+                "M2Crypto SSL.Context, so ssl_context would be ignored. "
+                "Use M2Crypto.m2urllib2.HTTPSHandler, or pass ssl_context="
+                "None to use the urllib.request handler as it is." % _handler_name(h)
+            )
 
     opener = OpenerDirector()
     default_classes = [
@@ -213,31 +312,27 @@ def build_opener(  # type: ignore [no-redef]
         FileHandler,
         HTTPErrorProcessor,
     ]
-    skip = []
+    skip = set()
     for klass in default_classes:
         for check in handlers:
             if isclass(check):
                 if issubclass(check, klass):
-                    skip.append(klass)
+                    skip.add(klass)
             elif isinstance(check, klass):
-                skip.append(klass)
-    for klass in skip:
-        default_classes.remove(klass)
+                skip.add(klass)
 
     for klass in default_classes:
-        opener.add_handler(klass())  # type: ignore[call-arg]
+        if klass not in skip:
+            opener.add_handler(klass())  # type: ignore[call-arg]
 
-    # Add the HTTPS handler with ssl_context
-    https_types = (HTTPSHandler, StdlibHTTPSHandler)
-    supplied_https = any(
-        issubclass(h, https_types) if isclass(h) else isinstance(h, https_types)
-        for h in handlers
-    )
     if not supplied_https:
         opener.add_handler(HTTPSHandler(ssl_context))  # type: ignore[arg-type]
 
     for h in handlers:
         if isclass(h):
-            h = h()
+            if ssl_context is not None and issubclass(h, HTTPSHandler):
+                h = _https_handler_with_context(h, ssl_context)
+            else:
+                h = h()
         opener.add_handler(h)
     return opener

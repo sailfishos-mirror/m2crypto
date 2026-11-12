@@ -182,8 +182,11 @@ Unreleased
 - X509 certificate, request, CRL, store and purpose verification now raise
   X509Error on native errors rather than returning a truthy negative value.
 
-- Honour explicit HTTPS handlers in m2urllib2.build_opener(); the supplied
-  handler takes precedence over the context used for a default handler.
+- Honour explicit HTTPS handlers in m2urllib2.build_opener() without
+  discarding a supplied ssl_context. An M2Crypto handler class is built
+  with that context; a context combined with a handler instance or a
+  urllib.request HTTPS handler, or several HTTPS handlers, raise
+  ValueError.
 
 - Fix a double free and use-after-free in SSL.Connection.get_session().
   Returned sessions now hold their own OpenSSL reference, so the session

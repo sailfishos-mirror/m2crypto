@@ -1,6 +1,21 @@
 Unreleased
 ----------
 
+- HTTPS through a proxy works again: ProxyHTTPSConnection and
+  m2urllib2 with ProxyHandler send one CONNECT and the target's Host
+  header, and honour the timeout at every stage. The
+  stdlib tunnel code is no longer triggered, which failed with
+  TypeError before any byte reached the proxy. IPv6 targets are
+  bracketed, invalid ports rejected and URL fragments not sent.
+- Failed CONNECT, TLS setup and m2urllib2 requests close their socket
+  immediately. RefCountingSSLConnection.close() now closes the
+  connection; it previously did nothing.
+- HTTPSConnection tries each resolved address while still verifying
+  the certificate against the host name.
+- m2urllib2 reads response bodies, including chunked ones, that are
+  split over several TLS records, releases the connection as soon as a
+  body ends or its response is closed, and detects proxied requests
+  from Request._tunnel_host, not by comparing host names.
 - Provider key and certificate loading, provider loading and key
   generation raise ProviderError instead of SystemError and leave no
   OpenSSL errors queued, so a later failure cannot report store error

@@ -75,9 +75,9 @@ class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
 
     def connect(self) -> None:
         error = None
-        # We ignore the returned sockaddr because SSL.Connection.connect needs
-        # a host name.
-        for family, _, _, _, _ in socket.getaddrinfo(
+        # Try each resolved address in turn. The certificate is still
+        # checked against self.host, not the address actually connected.
+        for family, _, _, _, sockaddr in socket.getaddrinfo(
             self.host, self.port, 0, socket.SOCK_STREAM
         ):
             sock = None
@@ -88,10 +88,12 @@ class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
 
                 # set SNI server name since we know it at this point
                 sock.set_tlsext_host_name(self.host)
+                sock.host = self.host
 
                 if self.session is not None:
                     sock.set_session(self.session)
-                sock.connect((self.host, self.port))
+                # getaddrinfo() yields IPv4/IPv6 tuples for SOCK_STREAM.
+                sock.connect(sockaddr)  # type: ignore[arg-type]
 
                 self.sock = sock
                 sock = None
@@ -191,9 +193,12 @@ class ProxyHTTPSConnection(HTTPSConnection):
         )
         self._proxy_auth: Optional[str] = None
         self._proxy_UA: Optional[str] = None
-        # Set _tunnel_host to prevent automatic connection in endheaders()
-        # The actual tunnel host will be set in putrequest()
+        # This class sends CONNECT itself. Stdlib tunnelling must stay off:
+        # HTTPConnection.connect() would otherwise send a second CONNECT
+        # (and fail formatting an unset _tunnel_port).
         self._tunnel_host: Optional[str] = None
+        self._real_host: Optional[str] = None
+        self._real_port: Optional[int] = None
 
     def putrequest(
         self,
@@ -207,44 +212,49 @@ class ProxyHTTPSConnection(HTTPSConnection):
         real host/port to be used to make CONNECT request to proxy
         """
         url_str = url.decode("latin-1") if isinstance(url, bytes) else url
-        proto, netloc, path, query, fragment = urlsplit(url_str)
-        if not proto:
+        parts = urlsplit(url_str)
+        if not parts.scheme:
             raise ValueError("unknown URL type: %s" % url_str)
+        if parts.scheme not in self._ports:
+            raise ValueError("unknown protocol for: %s" % url_str)
 
-        # get host & port
+        host = parts.hostname
         try:
-            _, host_port = netloc.split("@", 1)
+            port = parts.port
         except ValueError:
-            host_port = netloc
-
-        try:
-            host, port_s = host_port.split(":", 1)
-            port = int(port_s)
-        except ValueError:
-            host = host_port
-            # try to get port from proto
-            try:
-                port = self._ports[proto]
-            except KeyError:
-                raise ValueError("unknown protocol for: %s" % url_str)
-
+            raise ValueError("Invalid proxy tunnel target port in %r" % url_str)
+        if port is None:
+            port = self._ports[parts.scheme]
+        if not 0 < port < 65536:
+            raise ValueError("Invalid proxy tunnel target port in %r" % url_str)
         if not host or _illegal_host_re.search(host):
             raise ValueError("Invalid proxy tunnel target host: %r" % host)
 
         self._real_host = host
         self._real_port = port
-        # Set _tunnel_host to indicate we're using a proxy
-        # This prevents automatic connection in endheaders()
-        self._tunnel_host = host
-        rest_tuple = ("", "", path, query, fragment)
-        rest = urlunsplit(rest_tuple)
+        # The request inside the tunnel uses the origin form. A fragment
+        # is never sent.
+        rest = urlunsplit(("", "", parts.path, parts.query, ""))
         method_str = method.decode("ascii") if isinstance(method, bytes) else method
+        # The stdlib would name the proxy in the Host header; name the
+        # target instead.
         super(HTTPSConnection, self).putrequest(
             method_str,
             rest,
-            skip_host=skip_host,
+            skip_host=True,
             skip_accept_encoding=skip_accept_encoding,
         )
+        if not skip_host:
+            HTTPConnection.putheader(self, "Host", self._target_authority())
+
+    def _target_authority(self) -> str:
+        assert self._real_host is not None and self._real_port is not None
+        host = self._real_host
+        if ":" in host:
+            host = "[%s]" % host
+        if self._real_port == self.default_port:
+            return host
+        return "%s:%d" % (host, self._real_port)
 
     def putheader(self, header: Union[str, bytes], *values: Any) -> None:
         str_values = [
@@ -282,16 +292,25 @@ class ProxyHTTPSConnection(HTTPSConnection):
         if self.sock is not None:
             return
 
+        if self._real_host is None:
+            raise ValueError("putrequest() must name the tunnel target first")
+
         try:
+            # Plain TCP to the proxy, honouring timeout and source_address.
+            # _tunnel_host is None, so the stdlib does not tunnel itself.
             HTTPConnection.connect(self)
             assert self.sock is not None
 
             # send proxy CONNECT request
             self.sock.sendall(self._get_connect_msg())
-            response = HTTPResponse(self.sock)
-            response.begin()
-
-            code = response.status
+            response = HTTPResponse(self.sock, method="CONNECT")
+            try:
+                response.begin()
+                code = response.status
+            finally:
+                # The response holds a makefile() reference; until it is
+                # closed, closing the socket would not release it.
+                response.close()
             if code != 200:
                 # proxy returned and error, abort connection, and raise exception
                 raise socket.error("Proxy connection failed: %d" % code)
@@ -309,14 +328,13 @@ class ProxyHTTPSConnection(HTTPSConnection):
 
     def _get_connect_msg(self) -> bytes:
         """Return an HTTP CONNECT request to send to the proxy."""
-        msg = "CONNECT %s:%d HTTP/1.1\r\n" % (
-            self._real_host,
-            self._real_port,
-        )
-        msg = msg + "Host: %s:%d\r\n" % (
-            self._real_host,
-            self._real_port,
-        )
+        host, port = self._real_host, self._real_port
+        assert host is not None and port is not None
+        if ":" in host:
+            host = "[%s]" % host
+        authority = "%s:%d" % (host, port)
+        msg = "CONNECT %s HTTP/1.1\r\n" % authority
+        msg = msg + "Host: %s\r\n" % authority
         if self._proxy_UA:
             msg = msg + "%s: %s\r\n" % (
                 self._UA_HEADER,
@@ -332,10 +350,12 @@ class ProxyHTTPSConnection(HTTPSConnection):
 
     def _start_ssl(self) -> None:
         """Make this connection's socket SSL-aware."""
+        host = self._real_host
+        assert host is not None
         conn = self._ssl_conn_cls(self.ssl_ctx, self.sock)
         try:
-            conn.set1_host(self._real_host)
-            conn.set_tlsext_host_name(self._real_host)
+            conn.set1_host(host)
+            conn.set_tlsext_host_name(host)
             if conn.handshake_on_existing_socket() != 1:
                 raise SSL.SSLError("proxy TLS handshake did not complete")
         except BaseException:

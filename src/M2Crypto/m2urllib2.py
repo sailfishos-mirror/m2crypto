@@ -11,11 +11,12 @@ Summary of changes:
  - Add the M2Crypto HTTPSHandler when building a default opener.
 """
 
+import io
 import socket
 
 from M2Crypto import SSL, httpslib
 
-from urllib.parse import urldefrag, urlparse as url_parse
+from urllib.parse import urldefrag
 from urllib.request import AbstractHTTPHandler, HTTPSHandler as StdlibHTTPSHandler
 from urllib.response import addinfourl
 from typing import Optional, Type  # noqa
@@ -26,13 +27,19 @@ from urllib.error import *  # noqa other modules want to import
 
 def _makefile(sock_like, mode, bufsize):
     """
-    The original implementation of this function created an infinite
-    recursion by incorrectly monkey-patching _decref_socketios.
-    Removing the incorrect logic resolves the issue. The SocketIO
-    object correctly calls close() on the wrapped sock_like object
-    by default.
+    Return a file object for sock_like, as socket.socket.makefile() does.
+
+    The SocketIO object calls _decref_socketios() on the wrapped
+    sock_like object when it is closed. Reads are buffered: http.client
+    expects read(n) to return n bytes unless the stream ends, and a raw
+    SocketIO returns whatever one TLS record holds.
     """
-    return socket.SocketIO(sock_like, mode)
+    raw = socket.SocketIO(sock_like, mode)
+    if "r" not in mode or bufsize == 0:
+        return raw
+    if bufsize is None or bufsize < 0:
+        bufsize = io.DEFAULT_BUFFER_SIZE
+    return io.BufferedReader(raw, bufsize)
 
 
 class RefCountingSSLConnection(SSL.Connection):
@@ -46,31 +53,26 @@ class RefCountingSSLConnection(SSL.Connection):
 
     def __init__(self, *args, **kwargs):
         SSL.Connection.__init__(self, *args, **kwargs)
-        # Start with one reference for the connection object itself.
+        # Count of file objects created by makefile() that are still open.
         self._refs = 0
-        self._closed = False
 
     def _decref_socketios(self):
         if self._refs > 0:
             self._refs -= 1
-        if self._refs == 0 and not self._closed:
-            # make sure we close the connection only once
-            # (otherwise we end up with a bidirectional shutdown)
-            self._closed = True
+        if self._refs == 0:
+            # SSL.Connection.close() is idempotent, so the connection is
+            # shut down only once.
             super(RefCountingSSLConnection, self).close()
 
     def close(self):
         """
         Close the connection. This is idempotent.
 
-        The original ref-counting logic has been bypassed for this direct
-        call to provide a simpler, more robust shutdown path for the
-        primary use case.
+        A direct call closes immediately, regardless of open file objects.
+        SSL.Connection.close() sets _closed itself; setting it here first
+        made that call return without closing anything.
         """
-        if not getattr(self, "_closed", False):
-            self._closed = True
-            # Directly close the parent connection without complex logic.
-            super(RefCountingSSLConnection, self).close()
+        super(RefCountingSSLConnection, self).close()
 
     def makefile(self, mode="rb", bufsize=-1):
         self._refs += 1
@@ -112,13 +114,14 @@ class HTTPSHandler(AbstractHTTPHandler):  # type: ignore [no-redef]
 
         # Our change: Check to see if we're using a proxy.
         # Then create an appropriate ssl-aware connection.
+        # Request.set_proxy() records the target of an HTTPS request in
+        # _tunnel_host; req.host then names the proxy.
         full_url = req.get_full_url()
-        target_host = url_parse(full_url)[1]
 
         # Explicitly type `h` to the base class to handle both branches.
         h: httpslib.HTTPSConnection
 
-        if target_host != host:
+        if getattr(req, "_tunnel_host", None):
             request_uri = urldefrag(full_url)[0]
             # Mypy gets confused by re-defined classes, so we ignore errors.
             h = httpslib.ProxyHTTPSConnection(  # type: ignore[call-arg]
@@ -146,9 +149,15 @@ class HTTPSHandler(AbstractHTTPHandler):  # type: ignore [no-redef]
         try:
             h.request(req.get_method(), request_uri, req.data, headers)
             r = h.getresponse()
-        except (socket.error, SSL.SSLError) as err:
-            h.close()  # Ensure cleanup on failure.
-            raise URLError(err)
+        except BaseException as err:
+            # HTTPSConnection.close() is a no-op, so release the socket
+            # here rather than leaving it to garbage collection.
+            sock, h.sock = h.sock, None  # type: ignore[assignment]
+            if sock is not None:
+                sock.close()
+            if isinstance(err, (socket.error, SSL.SSLError)):
+                raise URLError(err)
+            raise
 
         # The HTTPResponse object 'r' is the file-like object we need.
         # The following lines monkey-patch 'r' to add attributes that older

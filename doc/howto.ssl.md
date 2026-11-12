@@ -264,7 +264,8 @@ with Engine.Engine('dynamic') as e:
     # Create a ProxyHTTPSConnection and use it to make a request
     # Ensure you do not call con.connect() manually if you use methods that trigger it (like request())
     con = httpslib.ProxyHTTPSConnection('proxy.example.com', 8080, ssl_context=ctx)
-    # Absolute URL is required for proxy requests
+    # Absolute URL is required for proxy requests. It names the CONNECT
+    # target and the Host header; the request line uses only the path.
     con.putrequest('GET', 'https://target.example.com/path')
     con.endheaders()
 

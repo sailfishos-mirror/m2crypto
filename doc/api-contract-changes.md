@@ -124,6 +124,33 @@ two `ProxyHandler` instances, are accepted as in `urllib.request`.
 `build_opener()` without a context still uses a default `SSL.Context`,
 which does not verify peers.
 
+## HTTPS through proxies
+
+`ProxyHTTPSConnection` sends its own CONNECT request and keeps the
+stdlib tunnel code disabled, so `set_tunnel()` remains unsupported. The
+request inside the tunnel uses the origin form, without a fragment, and
+its Host header names the target. IPv6 targets are bracketed. Target
+ports outside 1 to 65535 and unknown schemes raise `ValueError` in
+`putrequest()`. A non-200 reply raises `OSError`; any 2xx other than
+200 is treated as a failure, as in `http.client`.
+
+The `timeout` argument, or the process default timeout, applies
+separately to the proxy connection, the CONNECT reply, the TLS
+handshake and each read. It is not a deadline for the whole request: a
+peer sending a byte before each timeout keeps the request alive.
+
+Failed CONNECTs, TLS handshakes and m2urllib2 requests close their
+socket before raising. `HTTPSConnection.close()` is still a no-op so a
+returned response stays readable; close the response, or
+`connection.sock`, to release a connection. m2urllib2 response objects
+now close their TLS connection when closed; previously
+`RefCountingSSLConnection.close()` did nothing and sockets stayed open
+until garbage collection.
+
+`HTTPSConnection.connect()` connects to each address returned by
+`getaddrinfo()` in turn. The post-connection check still uses the host
+name, not the address.
+
 ## ENGINE references
 
 `Engine.init()` is idempotent while the wrapper holds a functional

@@ -1,6 +1,12 @@
 Unreleased
 ----------
 
+- Provider key and certificate loading, provider loading and key
+  generation raise ProviderError instead of SystemError and leave no
+  OpenSSL errors queued, so a later failure cannot report store error
+  data containing the URI or its PIN. Duplicate objects in a store no
+  longer leak the first key or certificate, and only matching objects
+  count as duplicates.
 - EC.pub_key_from_params(), pub_key_from_der() and gen_params() raise
   ECError for invalid points, DER and curves instead of SystemError or
   a deferred exception, also under python -O. gen_params() no longer

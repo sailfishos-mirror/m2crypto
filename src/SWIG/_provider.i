@@ -20,9 +20,37 @@
 typedef void OSSL_LIB_CTX;
 typedef void OSSL_PROVIDER;
 #endif
+
+/* Release functions for the output typemaps below. */
+static void m2_provider_libctx_free(OSSL_LIB_CTX *libctx)
+{
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    OSSL_LIB_CTX_free(libctx);
+#else
+    (void)libctx;
+#endif
+}
+
+static void m2_provider_unload(OSSL_PROVIDER *provider)
+{
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    OSSL_PROVIDER_unload(provider);
+#else
+    (void)provider;
+#endif
+}
 %}
 
 %apply Pointer NONNULL { const char * };
+
+/* Every pointer returned by this module is newly owned. A failing helper
+ * sets ProviderError and returns NULL, which must reach Python as that
+ * exception rather than as None (SystemError, or a deferred exception on
+ * a specialised call site). Cleared at the end of this file. */
+M2_OWNED_POINTER_RESULT(EVP_PKEY, EVP_PKEY_free)
+M2_OWNED_POINTER_RESULT(X509, X509_free)
+M2_OWNED_POINTER_RESULT(OSSL_LIB_CTX, m2_provider_libctx_free)
+M2_OWNED_POINTER_RESULT(OSSL_PROVIDER, m2_provider_unload)
 
 %inline %{
 static PyObject *_provider_err;
@@ -53,7 +81,8 @@ static void raise_ossl_error(PyObject *exc, const char *fmt, ...)
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
 
-    /* Get the topmost OpenSSL error (if any) */
+    /* Report the earliest OpenSSL error without its data string, which
+     * can quote the store URI and therefore a PIN. */
     unsigned long err = ERR_get_error();
     if (err) {
         char errbuf[256];
@@ -62,6 +91,10 @@ static void raise_ossl_error(PyObject *exc, const char *fmt, ...)
     } else {
         PyErr_SetString(exc, msg);
     }
+    /* Leave nothing queued: M2Crypto error messages include OpenSSL error
+     * data, so a later unrelated failure would otherwise report this
+     * error, URI and all. Callers clear again after their cleanup. */
+    ERR_clear_error();
 }
 
 EVP_PKEY *provider_load_key(OSSL_LIB_CTX *libctx, const char *uri)
@@ -72,11 +105,12 @@ EVP_PKEY *provider_load_key(OSSL_LIB_CTX *libctx, const char *uri)
     PyErr_SetString(provider_exc(), "OpenSSL provider API requires OpenSSL >= 3.0");
     return NULL;
 #else
-    OSSL_STORE_CTX *store;
+    OSSL_STORE_CTX *store = NULL;
     OSSL_STORE_INFO *info;
     EVP_PKEY *key = NULL;
     int want_private = 0;
     int want_public = 0;
+    int expected = OSSL_STORE_INFO_PKEY;
 
     if (!libctx) {
         PyErr_SetString(provider_exc(), "Invalid NULL library context");
@@ -84,112 +118,90 @@ EVP_PKEY *provider_load_key(OSSL_LIB_CTX *libctx, const char *uri)
     }
 
     if (!uri) {
-        raise_ossl_error(_provider_err, "Invalid NULL uri");
+        PyErr_SetString(provider_exc(), "Invalid NULL uri");
         return NULL;
     }
 
     ERR_clear_error();
     store = OSSL_STORE_open_ex(uri, libctx, NULL, NULL, NULL, NULL, NULL, NULL);
     if (store == NULL) {
-        raise_ossl_error(_provider_err, "Failed to open key store");
-        return NULL;
+        raise_ossl_error(provider_exc(), "Failed to open key store");
+        goto done;
     }
 
     want_private = (strstr(uri, "type=private") != NULL);
     want_public = (strstr(uri, "type=public") != NULL);
 
-    /* Hint the expected object type when the URI is explicit. */
-    if (want_private) {
-        if (OSSL_STORE_expect(store, OSSL_STORE_INFO_PKEY) != 1) {
-            raise_ossl_error(_provider_err, "Failed to expect Private Key");
-            OSSL_STORE_close(store);
-            return NULL;
-        }
-    } else if (want_public) {
+    /* Hint the expected object type. Some providers (like
+     * pkcs11-provider) fail to source keys without one. PUBKEY exists
+     * only in OpenSSL >= 3.2.0; before that PKEY covers both. */
 #if OPENSSL_VERSION_NUMBER >= 0x30200000L
-        if (OSSL_STORE_expect(store, OSSL_STORE_INFO_PUBKEY) != 1) {
-#else
-        /* Fallback for OpenSSL < 3.2.0 where only PKEY hint exists */
-        if (OSSL_STORE_expect(store, OSSL_STORE_INFO_PKEY) != 1) {
+    if (!want_private && (want_public || strncmp(uri, "pkcs11:", 7) == 0))
+        expected = OSSL_STORE_INFO_PUBKEY;
 #endif
-            raise_ossl_error(_provider_err, "Failed to expect Public Key");
-            OSSL_STORE_close(store);
-            return NULL;
-        }
-    }
-
-    if ((strncmp(uri, "pkcs11:", 7) == 0)
-        && !want_private && !want_public) {
-        /* This is a workaround for some providers (like pkcs11-provider)
-         * which may fail to correctly source keys unless an explicit
-         * expect hint is provided. OSSL_STORE_INFO_PUBKEY is only
-         * available in OpenSSL >= 3.2.0. */
-#if OPENSSL_VERSION_NUMBER >= 0x30200000L
-        if (OSSL_STORE_expect(store, OSSL_STORE_INFO_PUBKEY) != 1) {
-#else
-        if (OSSL_STORE_expect(store, OSSL_STORE_INFO_PKEY) != 1) {
-#endif
-            raise_ossl_error(_provider_err, "Failed to expect Public Key File");
-            OSSL_STORE_close(store);
-            return NULL;
-        }
+    if ((want_private || want_public || strncmp(uri, "pkcs11:", 7) == 0)
+        && OSSL_STORE_expect(store, expected) != 1) {
+        raise_ossl_error(provider_exc(), "Failed to expect key type");
+        goto done;
     }
 
     for (info = OSSL_STORE_load(store); info != NULL;
          info = OSSL_STORE_load(store)) {
-        int type = OSSL_STORE_INFO_get_type(info);
+        EVP_PKEY *candidate = NULL;
+        int matched = 0;
 
-        if (key != NULL) {
-            PyErr_SetString(_provider_err, "Multiple keys matching URI");
-            OSSL_STORE_INFO_free(info);
-            OSSL_STORE_close(store);
-            return NULL;
-        }
-
-        switch (type) {
+        switch (OSSL_STORE_INFO_get_type(info)) {
 #if OPENSSL_VERSION_NUMBER >= 0x30200000L
         case OSSL_STORE_INFO_PUBKEY:
-            if (want_private) {
-                /* Some stores may also yield the public key for a private-key URI. */
-                break;
+            /* Some stores also yield the public key for a private-key URI. */
+            if (!want_private) {
+                matched = 1;
+                candidate = OSSL_STORE_INFO_get1_PUBKEY(info);
             }
-            if (key != NULL) {
-                PyErr_SetString(provider_exc(), "Multiple keys matching URI");
-                OSSL_STORE_INFO_free(info);
-                OSSL_STORE_close(store);
-                return NULL;
-            }
-            key = OSSL_STORE_INFO_get1_PUBKEY(info);
             break;
 #endif
         case OSSL_STORE_INFO_PKEY:
 #if OPENSSL_VERSION_NUMBER >= 0x30200000L
-            if (want_public) {
-                /* In 3.2+, PKEY specifically means a Private Key.
-                 * Ignore it when the URI explicitly asks for a public key. */
+            /* In 3.2+, PKEY specifically means a private key. */
+            if (want_public)
                 break;
-            }
 #endif
-            if (key != NULL) {
-                PyErr_SetString(provider_exc(), "Multiple keys matching URI");
-                OSSL_STORE_INFO_free(info);
-                OSSL_STORE_close(store);
-                return NULL;
-            }
-            key = OSSL_STORE_INFO_get1_PKEY(info);
+            matched = 1;
+            candidate = OSSL_STORE_INFO_get1_PKEY(info);
             break;
         default:
-            /* Ignore unrelated objects returned by the store. */
+            /* Ignore unrelated objects such as certificates. */
             break;
         }
         OSSL_STORE_INFO_free(info);
+
+        if (!matched)
+            continue;
+        if (candidate == NULL) {
+            raise_ossl_error(provider_exc(), "Failed to load key from URI");
+            goto done;
+        }
+        if (key != NULL) {
+            EVP_PKEY_free(candidate);
+            PyErr_SetString(provider_exc(), "Multiple keys matching URI");
+            goto done;
+        }
+        key = candidate;
     }
 
-    if (key == NULL) {
-        raise_ossl_error(_provider_err, "Failed to load key from URI");
-    }
-    OSSL_STORE_close(store);
+    if (key == NULL)
+        raise_ossl_error(provider_exc(), "Failed to load key from URI");
 
+done:
+    if (store != NULL)
+        OSSL_STORE_close(store);
+    if (PyErr_Occurred()) {
+        EVP_PKEY_free(key);
+        key = NULL;
+    }
+    /* Store errors for skipped objects, or from closing, must not be
+     * reported later by an unrelated call. */
+    ERR_clear_error();
     return key;
 #endif
 }
@@ -202,7 +214,7 @@ X509 *provider_load_certificate(OSSL_LIB_CTX *libctx, const char *uri)
     PyErr_SetString(provider_exc(), "OpenSSL provider API requires OpenSSL >= 3.0");
     return NULL;
 #else
-    OSSL_STORE_CTX *store;
+    OSSL_STORE_CTX *store = NULL;
     OSSL_STORE_INFO *info;
     X509 *cert = NULL;
 
@@ -212,43 +224,51 @@ X509 *provider_load_certificate(OSSL_LIB_CTX *libctx, const char *uri)
     }
 
     if (!uri) {
-        raise_ossl_error(_provider_err, "Invalid NULL uri");
+        PyErr_SetString(provider_exc(), "Invalid NULL uri");
         return NULL;
     }
 
     ERR_clear_error();
     store = OSSL_STORE_open_ex(uri, libctx, NULL, NULL, NULL, NULL, NULL, NULL);
     if (store == NULL) {
-        raise_ossl_error(_provider_err, "Failed to open certificate store");
-        return NULL;
+        raise_ossl_error(provider_exc(), "Failed to open certificate store");
+        goto done;
     }
 
     for (info = OSSL_STORE_load(store); info != NULL;
          info = OSSL_STORE_load(store)) {
-        int type = OSSL_STORE_INFO_get_type(info);
+        X509 *candidate;
 
-        switch (type) {
-        case OSSL_STORE_INFO_CERT:
-            if (cert != NULL) {
-                raise_ossl_error(provider_exc(), "Multiple certs matching URI");
-                OSSL_STORE_INFO_free(info);
-                OSSL_STORE_close(store);
-                return NULL;
-            }
-            cert = OSSL_STORE_INFO_get1_CERT(info);
-            break;
-        default:
+        if (OSSL_STORE_INFO_get_type(info) != OSSL_STORE_INFO_CERT) {
             /* Ignore non-certificate objects returned by the store. */
-            break;
+            OSSL_STORE_INFO_free(info);
+            continue;
         }
+        candidate = OSSL_STORE_INFO_get1_CERT(info);
         OSSL_STORE_INFO_free(info);
+        if (candidate == NULL) {
+            raise_ossl_error(provider_exc(), "Failed to load certificate from URI");
+            goto done;
+        }
+        if (cert != NULL) {
+            X509_free(candidate);
+            PyErr_SetString(provider_exc(), "Multiple certs matching URI");
+            goto done;
+        }
+        cert = candidate;
     }
 
-    if (cert == NULL) {
-        raise_ossl_error(_provider_err, "Failed to load certificate from URI");
-    }
-    OSSL_STORE_close(store);
+    if (cert == NULL)
+        raise_ossl_error(provider_exc(), "Failed to load certificate from URI");
 
+done:
+    if (store != NULL)
+        OSSL_STORE_close(store);
+    if (PyErr_Occurred()) {
+        X509_free(cert);
+        cert = NULL;
+    }
+    ERR_clear_error();
     return cert;
 #endif
 }
@@ -368,6 +388,7 @@ EVP_PKEY *provider_generate_rsa_key_pair(int bits, int exponent, OSSL_LIB_CTX *l
     if (ret != 1) {
         raise_ossl_error(provider_exc(), "Failed to initialize RSA key generation");
         EVP_PKEY_CTX_free(ctx);
+        ERR_clear_error();
         return NULL;
     }
 
@@ -397,6 +418,7 @@ EVP_PKEY *provider_generate_rsa_key_pair(int bits, int exponent, OSSL_LIB_CTX *l
     if (ret != 1) {
         raise_ossl_error(provider_exc(), "Failed to set RSA key parameters");
         EVP_PKEY_CTX_free(ctx);
+        ERR_clear_error();
         return NULL;
     }
 
@@ -405,6 +427,7 @@ EVP_PKEY *provider_generate_rsa_key_pair(int bits, int exponent, OSSL_LIB_CTX *l
     if (ret != 1) {
         raise_ossl_error(provider_exc(), "Failed to generate RSA key pair");
         EVP_PKEY_CTX_free(ctx);
+        ERR_clear_error();
         return NULL;
     }
 
@@ -466,6 +489,7 @@ EVP_PKEY *provider_generate_ec_key_pair(const char *curve_name, OSSL_LIB_CTX *li
     if (ret != 1) {
         raise_ossl_error(provider_exc(), "Failed to initialize EC key generation");
         EVP_PKEY_CTX_free(ctx);
+        ERR_clear_error();
         return NULL;
     }
 
@@ -477,6 +501,7 @@ EVP_PKEY *provider_generate_ec_key_pair(const char *curve_name, OSSL_LIB_CTX *li
     if (ret != 1) {
         raise_ossl_error(provider_exc(), "Failed to set EC curve parameter");
         EVP_PKEY_CTX_free(ctx);
+        ERR_clear_error();
         return NULL;
     }
 
@@ -485,6 +510,7 @@ EVP_PKEY *provider_generate_ec_key_pair(const char *curve_name, OSSL_LIB_CTX *li
     if (ret != 1) {
         raise_ossl_error(provider_exc(), "Failed to generate EC key pair");
         EVP_PKEY_CTX_free(ctx);
+        ERR_clear_error();
         return NULL;
     }
 
@@ -502,3 +528,8 @@ int provider_destroy_key(const char *uri, const char *user_pin)
     return 0;
 }
 %}
+
+%typemap(out) EVP_PKEY * ;
+%typemap(out) X509 * ;
+%typemap(out) OSSL_LIB_CTX * ;
+%typemap(out) OSSL_PROVIDER * ;

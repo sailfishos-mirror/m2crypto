@@ -8,8 +8,9 @@ import platform
 import shutil
 import subprocess
 import tempfile
+import traceback
 import unittest
-from M2Crypto import Provider, X509, m2
+from M2Crypto import EC, Provider, X509, m2
 
 PIN = "123456"
 SO_PIN = "12345678"
@@ -21,26 +22,156 @@ PUBKEY_URI = "pkcs11:id=%01;type=public"
 
 
 class TestProviderErrorMessages(unittest.TestCase):
-    """Provider errors must not echo PIN-bearing URIs."""
+    """Provider failures raise ProviderError and never leak a PIN."""
 
     pin = "S3cret-PIN-7731"
+    # %2D is "-": a decoded secret must not appear in either form
+    encoded_pin = "S3cret%2DPIN%2D7731"
 
-    def assert_uri_secret_is_hidden(self, loader, uri):
-        provider = Provider.Provider("default")
-        with self.assertRaises(Exception) as cm:
-            loader(provider, uri)
-        exc = cm.exception
+    def setUp(self):
+        self.provider = Provider.Provider("default")
+        self.tmpdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmpdir)
+        m2.err_clear_error()
+
+    def assert_clean_provider_error(self, call, repeat=4):
+        """Require ProviderError exactly, repeatedly, with an empty queue.
+
+        A wrapper returning None with an exception set raises SystemError
+        only until CPython specialises the call site; afterwards the
+        exception can escape into later code. Repeat the call.
+        """
+        errors = []
+        for _ in range(repeat):
+            with self.assertRaises(Provider.ProviderError) as cm:
+                call()
+            self.assertIs(type(cm.exception), Provider.ProviderError)
+            self.assertEqual(m2.err_peek_error(), 0)
+            errors.append(cm.exception)
+        return errors
+
+    def assert_secret_absent(self, text):
+        self.assertNotIn(self.pin, text)
+        self.assertNotIn(self.encoded_pin, text)
+
+    def assert_exception_hides_pin(self, exc):
+        formatted = "".join(
+            traceback.format_exception(type(exc), exc, exc.__traceback__)
+        )
+        self.assert_secret_absent(formatted)
         while exc is not None:
-            self.assertNotIn(self.pin, str(exc))
+            self.assert_secret_absent(str(exc))
+            self.assert_secret_absent(repr(exc.args))
             exc = exc.__cause__ or exc.__context__
 
+    def assert_next_error_hides_pin(self):
+        # M2Crypto error messages include OpenSSL error data. Anything a
+        # provider call leaves queued would be reported here.
+        with self.assertRaises(EC.ECError) as cm:
+            EC.pub_key_from_der(b"\x30\x00")
+        self.assert_exception_hides_pin(cm.exception)
+
+    def secret_uris(self, object_type):
+        missing = os.path.join(self.tmpdir, "missing.pem")
+        pin_file = os.path.join(self.tmpdir, self.pin)
+        with open(pin_file, "w") as f:
+            f.write(self.pin)
+        return (
+            "pkcs11:object=missing;type=%s?pin-value=%s" % (object_type, self.pin),
+            "pkcs11:object=missing;type=%s?pin-value=%s"
+            % (object_type, self.encoded_pin),
+            "pkcs11:object=missing;type=%s?pin-source=file:%s"
+            % (object_type, pin_file),
+            # The file store quotes the whole path in its error data.
+            "file:%s?pin-value=%s;type=%s" % (missing, self.pin, object_type),
+        )
+
     def test_load_key_error_hides_pin(self):
-        uri = "pkcs11:object=missing;type=private?pin-value=" + self.pin
-        self.assert_uri_secret_is_hidden(Provider.Provider.load_key, uri)
+        for uri in self.secret_uris("private"):
+            with self.subTest(uri=uri):
+                for exc in self.assert_clean_provider_error(
+                    lambda: self.provider.load_key(uri)
+                ):
+                    self.assert_exception_hides_pin(exc)
+                self.assert_next_error_hides_pin()
 
     def test_load_certificate_error_hides_pin(self):
-        uri = "pkcs11:object=missing;type=cert?pin-value=" + self.pin
-        self.assert_uri_secret_is_hidden(Provider.Provider.load_certificate, uri)
+        for uri in self.secret_uris("cert"):
+            with self.subTest(uri=uri):
+                for exc in self.assert_clean_provider_error(
+                    lambda: self.provider.load_certificate(uri)
+                ):
+                    self.assert_exception_hides_pin(exc)
+                self.assert_next_error_hides_pin()
+
+    def test_missing_provider(self):
+        self.assert_clean_provider_error(
+            lambda: Provider.Provider("m2crypto-no-such-provider")
+        )
+
+    def test_invalid_generation_parameters(self):
+        self.assert_clean_provider_error(
+            lambda: self.provider.generate_ec_key_pair("m2crypto-no-such-curve")
+        )
+
+    def test_raw_bindings_raise(self):
+        context = self.provider._context_ptr()
+        self.assert_clean_provider_error(
+            lambda: m2.provider_load_key(context, "pkcs11:object=x;type=private")
+        )
+        self.assert_clean_provider_error(
+            lambda: m2.provider_load_certificate(context, "pkcs11:object=x")
+        )
+        self.assert_clean_provider_error(
+            lambda: m2.provider_load(context, "m2crypto-no-such-provider")
+        )
+
+    def store(self, name, *sources):
+        # The file store takes the whole URI as a path, so the
+        # ";type=private" that load_key() requires is part of the name.
+        path = os.path.join(self.tmpdir, name + ";type=private")
+        with open(path, "w") as out:
+            for source, marker in sources:
+                with open(source) as f:
+                    text = f.read()
+                begin = text.index("-----BEGIN " + marker)
+                end_marker = "-----END " + marker + "-----"
+                end = text.index(end_marker, begin) + len(end_marker)
+                out.write(text[begin:end] + "\n")
+        return path
+
+    def test_store_object_selection(self):
+        key = ("tests/rsa.priv.pem", "PRIVATE KEY")
+        other_key = ("tests/x509.pem", "RSA PRIVATE KEY")
+        cert = ("tests/x509.pem", "CERTIFICATE")
+        other_cert = ("tests/server.pem", "CERTIFICATE")
+        for name, sources, loader in (
+            ("key-cert", (key, cert), "key"),
+            ("cert-key", (cert, key), "key"),
+            ("key-cert-for-cert", (key, cert), "cert"),
+        ):
+            with self.subTest(store=name):
+                path = self.store(name, *sources)
+                for _ in range(3):
+                    if loader == "key":
+                        self.assertIsNotNone(self.provider.load_key(path).pkey)
+                    else:
+                        self.assertIsNotNone(self.provider.load_certificate(path).x509)
+                    self.assertEqual(m2.err_peek_error(), 0)
+        for name, sources, loader in (
+            ("two-keys", (key, other_key), "key"),
+            ("two-certs", (cert, other_cert), "cert"),
+            ("cert-only", (cert,), "key"),
+            ("key-only", (key,), "cert"),
+            ("empty", (), "key"),
+        ):
+            with self.subTest(store=name):
+                path = self.store(name, *sources)
+                if loader == "key":
+                    call = lambda: self.provider.load_key(path)
+                else:
+                    call = lambda: self.provider.load_certificate(path)
+                self.assert_clean_provider_error(call)
 
 
 @unittest.skipIf("BSD" in platform.system(), "Tests are broken on *BSD")

@@ -33,6 +33,24 @@ call while the constructor appeared to succeed.
 `AssertionError`, so the check also holds under `python -O`. The raw PEM
 readers still return `None` on parse failure.
 
+## Providers
+
+`Provider.load_key()`, `load_certificate()`, provider construction and
+the key-generation methods raise `ProviderError` on failure, as
+documented, instead of `SystemError`. The raw `m2.provider_*` bindings
+raise it too rather than returning `None`. Exception messages contain
+the OpenSSL reason but not its error data, which can quote the URI.
+
+Every provider call empties the OpenSSL error queue before returning,
+including after successful loads that skipped unreadable objects.
+M2Crypto error messages include OpenSSL error data, so a queued store
+error could otherwise appear, URI and PIN included, in an unrelated
+later exception.
+
+Only objects of the requested kind count as duplicates: a key and a
+certificate in one store load as a key, while two keys or two
+certificates raise `ProviderError`.
+
 ## Extension contexts
 
 `new_extension()` owns its temporary X509V3 context and frees it on

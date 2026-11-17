@@ -634,25 +634,22 @@ class X509TestCase(unittest.TestCase):
         os.remove("tests/tmpcert.der")
 
     def test_malformed_data(self):
-        try:
-            with self.assertRaises(X509.X509Error):
-                X509.load_cert_string("Hello")
-            with self.assertRaises(X509.X509Error):
-                X509.load_cert_der_string("Hello")
-            with self.assertRaises(X509.X509Error):
-                X509.new_stack_from_der(b"Hello")
-            with self.assertRaises(X509.X509Error):
-                X509.load_cert("tests/__init__.py")
-            with self.assertRaises(X509.X509Error):
-                X509.load_request("tests/__init__.py")
-            with self.assertRaises(X509.X509Error):
-                X509.load_request_string("Hello")
-            with self.assertRaises(X509.X509Error):
-                X509.load_request_der_string("Hello")
-            with self.assertRaises(X509.X509Error):
-                X509.load_crl("tests/__init__.py")
-        except SystemError:
-            pass
+        with self.assertRaises(X509.X509Error):
+            X509.load_cert_string("Hello")
+        with self.assertRaises(X509.X509Error):
+            X509.load_cert_der_string("Hello")
+        with self.assertRaises(X509.X509Error):
+            X509.new_stack_from_der(b"Hello")
+        with self.assertRaises(X509.X509Error):
+            X509.load_cert("tests/__init__.py")
+        with self.assertRaises(X509.X509Error):
+            X509.load_request("tests/__init__.py")
+        with self.assertRaises(X509.X509Error):
+            X509.load_request_string("Hello")
+        with self.assertRaises(X509.X509Error):
+            X509.load_request_der_string("Hello")
+        with self.assertRaises(X509.X509Error):
+            X509.load_crl("tests/__init__.py")
 
     def test_time_getter_survives_parent_mutation_and_release(self):
         cert = X509.load_cert("tests/x509.pem")

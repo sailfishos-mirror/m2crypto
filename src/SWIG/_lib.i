@@ -56,8 +56,44 @@ int time_t_bits() {
 }
 %apply const char *name { const char *address, char *bytes, char *field };
 
+/* Output typemap for helpers returning a newly owned pointer.
+ *
+ * A wrapper must never return a value while a Python exception is set.
+ * On CPython 3.11+ the specialising interpreter does not turn that into
+ * SystemError for METH_O wrappers, so the exception would escape into
+ * whatever Python code runs next. The four cases are:
+ *
+ *   non-NULL, no exception  -> wrap the pointer
+ *   NULL, exception set     -> propagate the exception
+ *   NULL, no exception      -> None (optional results, e.g. PEM readers
+ *                              whose high-level callers check for None)
+ *   non-NULL, exception set -> free the new object, propagate
+ *
+ * Only use it for functions returning owned pointers, and clear it with
+ * "%typemap(out) TYPE *;" after them so it cannot reach getters that
+ * return borrowed pointers.
+ */
+%define M2_OWNED_POINTER_RESULT(TYPE, FREE)
+%typemap(out) TYPE * {
+    PyObject *self = NULL; /* bug in SWIG_NewPointerObj as of 3.0.5 */
+
+    if (PyErr_Occurred()) {
+        if ($1 != NULL)
+            FREE($1);
+        $result = NULL;
+    } else if ($1 == NULL) {
+        Py_INCREF(Py_None);
+        $result = Py_None;
+    } else {
+        $result = SWIG_NewPointerObj($1, $1_descriptor, $owner);
+    }
+}
+%enddef
+
 %newobject mpi_to_bn;
 %newobject bin_to_bn;
+%newobject hex_to_bn;
+%newobject dec_to_bn;
 
 %nodefaultctor bignum_st;
 struct bignum_st {};
@@ -588,6 +624,7 @@ int no_passphrase_callback(char *buf, int num, int v, void *arg) {
 }
 %}
 
+M2_OWNED_POINTER_RESULT(BIGNUM, BN_free)
 %inline %{
 
 void lib_init() { }
@@ -613,15 +650,19 @@ PyObject *bn_to_mpi(const BIGNUM *bn) {
     return pyo;
 }
 
-const BIGNUM *mpi_to_bn(PyObject *value) {
+BIGNUM *mpi_to_bn(PyObject *value) {
     Py_buffer vbuf;
     BIGNUM *ret;
 
+    ERR_clear_error();
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
       return NULL;
 
+    ERR_clear_error();
     ret = BN_mpi2bn(vbuf.buf, vbuf.len, NULL);
     m2_PyBuffer_Release(value, &vbuf);
+    if (ret == NULL)
+        m2_PyErr_Msg(PyExc_RuntimeError);
     return ret;
 }
 
@@ -643,15 +684,19 @@ PyObject *bn_to_bin(BIGNUM *bn) {
     return pyo;
 }
 
-const BIGNUM *bin_to_bn(PyObject *value) {
+BIGNUM *bin_to_bn(PyObject *value) {
     Py_buffer vbuf;
     BIGNUM *ret;
 
+    ERR_clear_error();
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
       return NULL;
 
+    ERR_clear_error();
     ret = BN_bin2bn(vbuf.buf, vbuf.len, NULL);
     m2_PyBuffer_Release(value, &vbuf);
+    if (ret == NULL)
+        m2_PyErr_Msg(PyExc_MemoryError);
     return ret;
 }
 
@@ -679,6 +724,7 @@ BIGNUM *hex_to_bn(PyObject *value) {
     BIGNUM *bn;
     char *tmp;
 
+    ERR_clear_error();
     /* m2_PyObject_GetBufferInt also bounds vbuf.len <= INT_MAX, which
      * matches what OpenSSL's BN_hex2bn can safely consume and keeps
      * the +1 below from overflowing on a 32-bit size_t. */
@@ -723,6 +769,7 @@ BIGNUM *dec_to_bn(PyObject *value) {
     BIGNUM *bn;
     char *tmp;
 
+    ERR_clear_error();
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
         return NULL;
 
@@ -757,6 +804,7 @@ BIGNUM *dec_to_bn(PyObject *value) {
 }
 %}
 
+%typemap(out) BIGNUM *;
 
 /* Various useful typemaps. */
 
@@ -780,40 +828,6 @@ BIGNUM *dec_to_bn(PyObject *value) {
     $result=PyLong_FromLong($1);
     if (PyErr_Occurred()) SWIG_fail;
 }
-
-/* Output typemap for helpers returning a newly owned pointer.
- *
- * A wrapper must never return a value while a Python exception is set.
- * On CPython 3.11+ the specialising interpreter does not turn that into
- * SystemError for METH_O wrappers, so the exception would escape into
- * whatever Python code runs next. The four cases are:
- *
- *   non-NULL, no exception  -> wrap the pointer
- *   NULL, exception set     -> propagate the exception
- *   NULL, no exception      -> None (optional results, e.g. PEM readers
- *                              whose high-level callers check for None)
- *   non-NULL, exception set -> free the new object, propagate
- *
- * Only use it for functions returning owned pointers, and clear it with
- * "%typemap(out) TYPE *;" after them so it cannot reach getters that
- * return borrowed pointers.
- */
-%define M2_OWNED_POINTER_RESULT(TYPE, FREE)
-%typemap(out) TYPE * {
-    PyObject *self = NULL; /* bug in SWIG_NewPointerObj as of 3.0.5 */
-
-    if (PyErr_Occurred()) {
-        if ($1 != NULL)
-            FREE($1);
-        $result = NULL;
-    } else if ($1 == NULL) {
-        Py_INCREF(Py_None);
-        $result = Py_None;
-    } else {
-        $result = SWIG_NewPointerObj($1, $1_descriptor, 0);
-    }
-}
-%enddef
 
 /* Pointer checks. */
 

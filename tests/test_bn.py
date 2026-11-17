@@ -109,15 +109,39 @@ class BNConvTestCase(unittest.TestCase):
         bn = m2.dec_to_bn(view)
         self.assertEqual(int(m2.bn_to_hex(bn), 16), 12345)
 
-    def test_hex_to_bn_rejects_str(self):
-        # Note: the underlying TypeError is wrapped in SystemError by
-        # SWIG's BIGNUM* output typemap (pre-existing behaviour).
-        with self.assertRaises((TypeError, SystemError)):
-            m2.hex_to_bn("deadbeef")
+    def test_constructors_reject_wrong_types_without_deferred_errors(self):
+        for factory in (m2.hex_to_bn, m2.dec_to_bn, m2.bin_to_bn, m2.mpi_to_bn):
+            for value in ("12345", None, 5):
+                with self.subTest(factory=factory.__name__, value=value):
+                    for _ in range(4):
+                        with self.assertRaises(TypeError) as cm:
+                            factory(value)
+                        self.assertNotIsInstance(cm.exception, SystemError)
+                        self.assertEqual(m2.err_peek_error(), 0)
+                        self.assertEqual(m2.bn_to_hex(m2.hex_to_bn(b"123")), b"0123")
 
-    def test_dec_to_bn_rejects_str(self):
-        with self.assertRaises((TypeError, SystemError)):
-            m2.dec_to_bn("12345")
+    def test_invalid_data_releases_buffers(self):
+        for factory in (m2.hex_to_bn, m2.dec_to_bn, m2.mpi_to_bn):
+            for data in (b"", b"x"):
+                with self.subTest(factory=factory.__name__, data=data):
+                    for _ in range(4):
+                        value = bytearray(data)
+                        with self.assertRaises(RuntimeError):
+                            factory(value)
+                        self.assertEqual(m2.err_peek_error(), 0)
+                        value.append(0)
+
+    def test_constructors_own_results(self):
+        for factory, value in (
+            (m2.hex_to_bn, b"123"),
+            (m2.dec_to_bn, b"291"),
+            (m2.bin_to_bn, b"\x01\x23"),
+            (m2.mpi_to_bn, b"\x00\x00\x00\x02\x01\x23"),
+        ):
+            for _ in range(100):
+                bn = factory(value)
+                self.assertTrue(bn.thisown)
+                self.assertEqual(m2.bn_to_hex(bn), b"0123")
 
 
 def suite():

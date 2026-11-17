@@ -37,9 +37,9 @@ class DSATestCase(unittest.TestCase):
             for index in range(3):
                 values = list(valid)
                 values[index] = b"\x00"
-                with self.assertRaises((DSA.DSAError, SystemError)):
+                with self.assertRaises(DSA.DSAError):
                     DSA.set_params(*values)
-            with self.assertRaises((DSA.DSAError, SystemError)):
+            with self.assertRaises(DSA.DSAError):
                 DSA.pub_key_from_params(valid[0], valid[1], valid[2], b"\x00")
         finally:
             conn.close()

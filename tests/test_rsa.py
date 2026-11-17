@@ -52,7 +52,7 @@ class RSATestCase(unittest.TestCase):
 
     def test_new_pub_key_malformed_mpi(self):
         for _ in range(10):
-            with self.assertRaises((RSA.RSAError, SystemError)):
+            with self.assertRaises(RSA.RSAError):
                 RSA.new_pub_key((b"\x00", b"\x00"))
 
     def test_loadkey_junk(self):

@@ -1,6 +1,10 @@
 Unreleased
 ----------
 
+- BIGNUM constructors propagate TypeError and native failures without
+  SystemError or deferred exceptions. All four constructors return
+  owned BIGNUMs; hex and decimal conversion results were not freed
+  automatically before. Failed MPI conversions now raise RuntimeError.
 - SSL.Connection.makefile() files no longer close the TLS connection
   when closed, restoring HTTPS keep-alive requests broken in 0.46.0
   through 0.51.0. Binary read/write mode works again too. Explicit

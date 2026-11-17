@@ -19,6 +19,16 @@ key error on native failure. Raw generation bindings retain their
 integer return values. `PKCS7.get0_signers()` raises `PKCS7_Error` when
 signer lookup fails rather than returning an empty stack.
 
+## BIGNUM constructors
+
+The raw hex_to_bn, dec_to_bn, bin_to_bn and mpi_to_bn bindings raise
+TypeError for wrong buffer types without a SystemError or a deferred
+exception in a later call. Invalid hex, decimal and MPI input raises
+RuntimeError; allocation failure raises MemoryError. Each returned
+BIGNUM is owned by its Python wrapper and released when that wrapper
+is collected, including hex/decimal results that previously leaked.
+Numeric-prefix parsing retains OpenSSL's existing behaviour.
+
 ## Incomplete DSA and EC keys
 
 DSA signing, verification and parameter/public/private-key saves raise

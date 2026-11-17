@@ -30,7 +30,7 @@ class DHTestCase(unittest.TestCase):
         conn = SSL.Connection(ctx)
         try:
             self.assertEqual(m2.ssl_shutdown(conn.ssl), -1)
-            with self.assertRaises((DH.DHError, SystemError)):
+            with self.assertRaises(DH.DHError):
                 DH.set_params(b"\x00", b"\x00")
         finally:
             conn.close()
@@ -63,7 +63,7 @@ class DHTestCase(unittest.TestCase):
     def test_compute_key_releases_malformed_mpi_buffer(self):
         dh = DH.load_params("tests/dhparams.pem")
         peer = bytearray(b"\x00")
-        with self.assertRaises((DH.DHError, SystemError)):
+        with self.assertRaises(DH.DHError):
             dh.compute_key(peer)
         peer.append(0)
 

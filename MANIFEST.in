@@ -3,6 +3,11 @@ include src/SWIG/*.i
 include src/SWIG/*.h
 include src/SWIG/*.def
 
+# The release/diagnostic regressions exercise these helpers from the sdist.
+include .forgejo/check_valgrind.py
+include .forgejo/run-valgrind.sh
+include .forgejo/check_release_artifacts.py
+
 # include tests, contribute and documentation files
 recursive-include tests *.py *.pem *.der *.b64 README *.pgp *.dat *.p7* *.crt *.txt
 recursive-include doc *
@@ -28,3 +33,8 @@ include src/M2Crypto/m2crypto.py
 # Include type stubs and the PEP 561 marker in the sdist
 include src/M2Crypto/py.typed
 recursive-include src/M2Crypto *.pyi
+
+# Embargoed evidence and local credentials are never release inputs.
+prune security-review
+prune .oss-scanner
+exclude .env

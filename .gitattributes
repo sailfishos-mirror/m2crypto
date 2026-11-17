@@ -1,0 +1,5 @@
+# Private review evidence must not enter source archives.
+security-review export-ignore
+.env export-ignore
+.keys export-ignore
+.oss-scanner export-ignore

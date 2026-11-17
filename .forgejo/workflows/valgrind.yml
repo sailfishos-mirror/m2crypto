@@ -47,18 +47,17 @@ jobs:
           python3 setup.py build_ext --inplace
 
       - name: Run unittests with Valgrind
+        timeout-minutes: 30
         run: |
           export PYTHONPATH=src
-          valgrind --leak-check=full --log-file=valgrind-unittest.log --suppressions=.forgejo/valgrind-python.supp \
-            python3 -munittest discover -b -v tests
-          valgrind --leak-check=full --log-file=valgrind-doctest.log --suppressions=.forgejo/valgrind-python.supp \
-            python3 -mdoctest -v src/M2Crypto/SSL/Checker.py
-          echo "Valgrind test task finished."
+          sh .forgejo/run-valgrind.sh
 
       - name: Upload Valgrind logs
+        if: always()
         uses: actions/upload-artifact@v3
         with:
           name: valgrind-logs
           path: |
             valgrind-unittest.log
             valgrind-doctest.log
+            valgrind-status.txt

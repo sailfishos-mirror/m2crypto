@@ -17,6 +17,10 @@ Unreleased
 - TLS handshakes and reads/writes preserve verification-callback
   exceptions rather than replacing them with SSLError, and repeat
   callback requests decline while an exception is pending.
+- Native diagnostic CI fails on memory errors, definite/indirect leaks
+  and incomplete logs, while accepting Memcheck's all-blocks-freed form.
+  Private review material is excluded from release archives, whose
+  contents are checked in CI. Public history still needs disclosure review.
 - BIGNUM constructors propagate TypeError and native failures without
   SystemError or deferred exceptions. All four constructors return
   owned BIGNUMs; hex and decimal conversion results were not freed

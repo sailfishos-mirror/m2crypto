@@ -21,6 +21,8 @@ The agent may run inside a sandbox without `make`, `swig` or `gcc`. Build
 and test through the host instead, e.g.
 `flatpak-spawn --host distrobox enter plan9 -- sh -c 'cd <repo> && make check'`
 (the `plan9` Tumbleweed container has the build dependencies installed).
+Check actual runtime versions: container names and mutable image tags do not
+establish oldest-supported-Python coverage.
 
 Fedora 45 no longer provides `openssl-devel-engine`. Install it separately
 with `dnf install --assumeyes --skip-unavailable`, not in the required
@@ -44,6 +46,8 @@ the engine tests then skip.
     dist directories and print `M2Crypto._m2crypto.__file__`.
 *   `src/M2Crypto/` may contain stale in-place extensions; anything run with
     `PYTHONPATH=src` (as the Valgrind workflow does) imports those.
+*   The sdist omits Makefile. Build/install its exact wheel explicitly,
+    then run unittest from the unpacked sdist with that install on PYTHONPATH.
 
 # SWIG and C API rules
 
@@ -52,6 +56,9 @@ SWIG options are configured in `_M2CryptoBuildExt.finalize_options()` in
 in the order given in `_m2crypto.i`, so a typemap stays active for every
 later file until it is cleared with `%typemap(out) TYPE * ;`.
 
+*   SWIG can export static variables declared in `%inline` as writable
+    cvar members. Keep internal error/BIO-method globals ignored; otherwise
+    an unused generated variable-link object can leak at module shutdown.
 *   A wrapper must never return a value while a Python exception is set.
     It does not reliably become `SystemError`: on Python 3.11+ a
     specialised `METH_O` call site lets the exception escape into later,
@@ -70,6 +77,14 @@ later file until it is cleared with `%typemap(out) TYPE * ;`.
 *   OpenSSL 3 may call a PEM passphrase callback again after it raised.
     `passphrase_callback()` then declines without calling Python; report
     the failure with `m2_raise_from_callback()`.
+*   Verification callbacks can run during TLS reads and writes as well
+    as handshakes. Preserve their Python exception at each operation exit
+    and decline repeat callbacks while an exception is pending.
+*   A Valgrind allocation stack identifies where an object was created,
+    not what retained it. A leaked C buffer export can look like a pure
+    Python allocation. Classify native errors before releasing buffers;
+    Python release hooks can change error queues, so protect any pending
+    Python exception while cleanup runs.
 *   Abort paths must free references obtained with `*_get1_*`; a typemap
     cannot recover an abandoned native object.
 *   Python 3.15 removes `PyWeakref_GetObject()`. Use `PyWeakref_GetRef()` on
@@ -91,19 +106,29 @@ python3 -m unittest tests.test_ecdsa
 The suite must also pass on Python 3.6 (openSUSE Leap CI): no
 `socket.create_server`, `ThreadingHTTPServer` or other 3.7+ APIs in tests.
 Information on test certificates is in `tests/README`.
+Fenced Python examples are not syntax-checked by the documentation build;
+parse edited examples and test their dependency-independent parts.
 
 *   Install test DH_METHODs before key generation. On OpenSSL 3,
     DH_set_method frees cached Montgomery state without resetting its
     pointer; keep each method alive until its DH object has been freed.
+*   SWIG 4.1 can leak a 24-byte unused varlink at module shutdown even
+    with private globals ignored. SWIG 4.5.1 with Python 3.11 passes the
+    definite/indirect-leak gate without suppressions.
+*   Ownership opt-out tests must release the external native reference.
+    `X509_NAME_add_entry` copies its argument, so the caller still frees the
+    original entry; disabling its wrapper ownership leaks it.
 *   Network tests should use `tests/loopback.py` (stdlib TLS servers and a
     CONNECT proxy on 127.0.0.1). Mocked `HTTPConnection.connect` tests in
     `test_ssl.py` do not show that proxying works.
 *   Proxy environment variables affect urllib tests. Clear all of them, as
     `tests/test_proxy.py` does, or none: clearing only `no_proxy` sends
     localhost requests through the session's proxy.
-*   `httpslib.HTTPSConnection` cannot reuse a connection for a second
-    request: `SSL.Connection.makefile()` closes the TLS connection when
-    http.client closes the response file ("protocol is shutdown").
+*   `httpslib.HTTPSConnection.close()` is still a no-op; direct callers
+    must close `conn.sock`. Do not delegate to http.client's close without
+    deferred socket closure: it calls close before reading a
+    `Connection: close` response body. Test file-close and urllib-release
+    policies separately.
 *   Provider tests must use a private `OSSL_LIB_CTX`. Loading the PKCS#11
     provider into the default context changes algorithm selection for later
     tests, and unloading it does not reliably clear the method cache.
@@ -113,8 +138,9 @@ Information on test certificates is in `tests/README`.
 *   GIL-release tests need a start gate, a held-GIL negative control and a
     bounded child interpreter outside Valgrind's tracing; Valgrind delays
     thread handoff. Keep the memory-safety checks under Valgrind.
-*   The suite does not run under `python -O`: several key checks are
-    `assert` statements, and some tests expect `AssertionError`.
+*   Run key-state regressions with and without `python -O`. Use unittest
+    assertion methods for controls; bare asserts disappear under optimisation.
+    Raw bindings need native validation regardless of Python assertions.
 
 # Security review workflow
 
@@ -122,13 +148,21 @@ Information on test certificates is in `tests/README`.
     reports. Use the 82-entry ticket plan and receipts for a full audit;
     inventory.json alone covers only 58. A shared repair needs a parsed
     `Fixes:` trailer for each issue, not just a tracker closure comment.
+*   `security-review/` contains historical reports, copied sources and native
+    build outputs from other branches. Their presence does not mean those
+    fixes are in the checked-out source. Verify commit ancestry and imported
+    extension paths; keep this private evidence out of release artefacts.
+    Black excludes this directory; do not reformat archived evidence.
 *   A branch created from `codefloe-EMBARGOED/master` can inherit master as
     its upstream, and an unqualified `git push` then targets it. Push review
     branches with explicit `refs/heads/source:refs/heads/target` refspecs
     and verify the destination first.
-*   The Forgejo Valgrind workflow does not pass `--error-exitcode`; a green
-    job only means the tests passed. Download the `valgrind-logs` artifact
-    (`gt api .../actions/artifacts/<id>/zip`) and read the summary.
+*   The Valgrind gate rejects memory errors, definite/indirect losses and
+    incomplete logs. Classify reports before adding narrow dependency/runtime
+    suppressions; never hide M2Crypto leaks just to make the job green.
+*   Memcheck omits `LEAK SUMMARY` when all heap blocks were freed. A log
+    checker must accept that complete zero-error form while still rejecting
+    truncated logs; requiring a leak table rejects valid clean runs.
 *   Scanner reproducers can print `OK` or `BUG` for the wrong reason
     (OpenSSL CLI formatting, allocator reuse, fixed thresholds, Python
     3.13's stricter certificate checks). Read the evidence. Cached scanner

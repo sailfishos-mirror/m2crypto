@@ -39,8 +39,6 @@ extern int EC_KEY_up_ref(EC_KEY *);
 extern int ECDSA_size(const EC_KEY *);
 %rename(ec_key_gen_key) EC_KEY_generate_key;
 extern int EC_KEY_generate_key(EC_KEY *);
-%rename(ec_key_check_key) EC_KEY_check_key;
-extern int EC_KEY_check_key(const EC_KEY *);
 
 /* Curve identifier constants from OpenSSL */
 %constant int NID_secp112r1 = NID_secp112r1;
@@ -122,6 +120,36 @@ static PyObject *_ec_err;
 void ec_init(PyObject *ec_err) {
     Py_INCREF(ec_err);
     _ec_err = ec_err;
+}
+
+int ec_key_check_key(EC_KEY *key) {
+    int ret = EC_KEY_check_key(key);
+    /* This is a predicate, not an exception-reporting operation. */
+    ERR_clear_error();
+    return ret;
+}
+
+int ec_key_require_public_key(EC_KEY *key) {
+    ERR_clear_error();
+    if (EC_KEY_get0_public_key(key) == NULL) {
+        PyErr_SetString(_ec_err, "EC key has no public key");
+        return -1;
+    }
+    if (EC_KEY_check_key(key) != 1) {
+        m2_PyErr_Msg(_ec_err);
+        return -1;
+    }
+    ERR_clear_error();
+    return 1;
+}
+
+int ec_key_require_private_key(EC_KEY *key) {
+    ERR_clear_error();
+    if (EC_KEY_get0_private_key(key) == NULL) {
+        PyErr_SetString(_ec_err, "EC key has no private key");
+        return -1;
+    }
+    return ec_key_require_public_key(key);
 }
 
 PyObject *ec_get_builtin_curves(void) {
@@ -219,10 +247,13 @@ PyObject *ec_key_get_public_der(EC_KEY *key) {
     int src_len=0;
     PyObject *pyo=NULL;
 
+    if (ec_key_require_public_key(key) != 1)
+        return NULL;
     /* Convert to binary */
     src_len = i2d_EC_PUBKEY( key, (unsigned char**)&src );
-    if (src_len < 0)
+    if (src_len <= 0)
     {
+        OPENSSL_free(src);
         m2_PyErr_Msg(_ec_err);
         return NULL;
     }
@@ -241,10 +272,13 @@ PyObject *ec_key_get_public_key(EC_KEY *key) {
     int src_len=0;
     PyObject *pyo=NULL;
 
+    if (ec_key_require_public_key(key) != 1)
+        return NULL;
     /* Convert to binary */
     src_len = i2o_ECPublicKey(key, (unsigned char**)&src);
-    if (src_len < 0)
+    if (src_len <= 0)
     {
+        OPENSSL_free(src);
         m2_PyErr_Msg(_ec_err);
         return NULL;
     }
@@ -265,10 +299,20 @@ EC_KEY *ec_key_read_pubkey(BIO *f) {
 }
 %}
 
-%threadallow ec_key_write_pubkey;
 %inline %{
 int ec_key_write_pubkey(EC_KEY *key, BIO *f) {
-    return PEM_write_bio_EC_PUBKEY(f, key );
+    int ret;
+    if (ec_key_require_public_key(key) != 1)
+        return -1;
+    Py_BEGIN_ALLOW_THREADS
+    ret = PEM_write_bio_EC_PUBKEY(f, key);
+    Py_END_ALLOW_THREADS
+    if (ret != 1) {
+        m2_PyErr_Msg(_ec_err);
+        return -1;
+    }
+    ERR_clear_error();
+    return ret;
 }
 %}
 
@@ -297,12 +341,23 @@ EC_KEY *ec_key_read_bio(BIO *f, PyObject *pyfunc) {
 int ec_key_write_bio(EC_KEY *key, BIO *f, EVP_CIPHER *cipher, PyObject *pyfunc) {
     int ret;
 
+    if (ec_key_require_private_key(key) != 1)
+        return -1;
     Py_INCREF(pyfunc);
     Py_BEGIN_ALLOW_THREADS
     ret = PEM_write_bio_ECPrivateKey(f, key, cipher, NULL, 0,
         passphrase_callback, (void *)pyfunc);
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
+    if (PyErr_Occurred()) {
+        m2_raise_from_callback(_ec_err, "cannot save EC key: passphrase callback failed");
+        return -1;
+    }
+    if (ret != 1) {
+        m2_PyErr_Msg(_ec_err);
+        return -1;
+    }
+    ERR_clear_error();
     return ret;
 }
 %}
@@ -311,12 +366,23 @@ int ec_key_write_bio(EC_KEY *key, BIO *f, EVP_CIPHER *cipher, PyObject *pyfunc) 
 int ec_key_write_bio_no_cipher(EC_KEY *key, BIO *f, PyObject *pyfunc) {
     int ret;
 
+    if (ec_key_require_private_key(key) != 1)
+        return -1;
     Py_INCREF(pyfunc);
     Py_BEGIN_ALLOW_THREADS
     ret = PEM_write_bio_ECPrivateKey(f, key, NULL, NULL, 0,
                       passphrase_callback, (void *)pyfunc);
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
+    if (PyErr_Occurred()) {
+        m2_raise_from_callback(_ec_err, "cannot save EC key: passphrase callback failed");
+        return -1;
+    }
+    if (ret != 1) {
+        m2_PyErr_Msg(_ec_err);
+        return -1;
+    }
+    ERR_clear_error();
     return ret;
 }
 
@@ -338,6 +404,8 @@ PyObject *ecdsa_sign(EC_KEY *key, PyObject *value) {
     ECDSA_SIG *sig;
     Py_buffer vbuf;
 
+    if (ec_key_require_private_key(key) != 1)
+        return NULL;
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
         return NULL;
 
@@ -365,6 +433,8 @@ int ecdsa_verify(EC_KEY *key, PyObject *value, PyObject *r, PyObject *s) {
     int ret;
     BIGNUM* pr, *ps;
 
+    if (ec_key_require_public_key(key) != 1)
+        return -1;
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
       return -1;
     if (m2_PyObject_GetBufferInt(r, &rbuf, PyBUF_SIMPLE) == -1) {
@@ -422,6 +492,8 @@ PyObject *ecdsa_sign_asn1(EC_KEY *key, PyObject *value) {
     unsigned int siglen;
     PyObject *ret;
 
+    if (ec_key_require_private_key(key) != 1)
+        return NULL;
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
         return NULL;
 
@@ -449,6 +521,8 @@ int ecdsa_verify_asn1(EC_KEY *key, PyObject *value, PyObject *sig) {
     Py_buffer vbuf, sbuf;
     int ret;
 
+    if (ec_key_require_public_key(key) != 1)
+        return -1;
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
       return -1;
     if (m2_PyObject_GetBufferInt(sig, &sbuf, PyBUF_SIMPLE) == -1) {
@@ -472,10 +546,14 @@ PyObject *ecdh_compute_key(EC_KEY *keypairA, EC_KEY *pubkeyB) {
     const EC_GROUP *groupA, *groupB;
     int capacity;
 
+    if (ec_key_require_private_key(keypairA) != 1 ||
+        ec_key_require_public_key(pubkeyB) != 1)
+        return NULL;
     groupA = EC_KEY_get0_group(keypairA);
     groupB = EC_KEY_get0_group(pubkeyB);
     if (groupA == NULL || groupB == NULL ||
         EC_GROUP_cmp(groupA, groupB, NULL) != 0) {
+        ERR_clear_error();
         PyErr_SetString(_ec_err, "ECDH peer uses a different group");
         return NULL;
     }
@@ -489,6 +567,7 @@ PyObject *ecdh_compute_key(EC_KEY *keypairA, EC_KEY *pubkeyB) {
     if (EC_POINT_is_at_infinity(groupA, pkpointB) != 0 ||
         EC_POINT_is_on_curve(groupA, pkpointB, NULL) != 1 ||
         EC_KEY_check_key(pubkeyB) != 1) {
+        ERR_clear_error();
         PyErr_SetString(_ec_err, "invalid ECDH peer public key");
         return NULL;
     }
@@ -564,6 +643,11 @@ EC_KEY* ec_key_from_pubkey_params(int nid, PyObject *pubkey) {
 // According to [SEC2] the degree of the group is defined as EC key length
 int ec_key_keylen(EC_KEY *key) {
     const EC_GROUP *group = EC_KEY_get0_group(key);
+    if (group == NULL) {
+        ERR_clear_error();
+        PyErr_SetString(_ec_err, "EC key has no group");
+        return -1;
+    }
     return EC_GROUP_get_degree(group);
 }
 

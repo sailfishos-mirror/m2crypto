@@ -19,6 +19,34 @@ key error on native failure. Raw generation bindings retain their
 integer return values. `PKCS7.get0_signers()` raises `PKCS7_Error` when
 signer lookup fails rather than returning an empty stack.
 
+## Incomplete DSA and EC keys
+
+DSA signing, verification and parameter/public/private-key saves raise
+DSAError when a required key component is missing. EC signing,
+verification, ECDH, key-length queries and public/private-key saves or
+exports raise ECError. These checks also protect the raw m2 bindings
+and behave identically under python -O. Previously some checks raised
+AssertionError, incomplete parameter/private saves returned 0, and DSA
+verification, DSA public saves or groupless EC length queries could
+crash the process. EC public-point export could return an empty byte
+string.
+
+Verification needs a public key, not a private key. Valid public-only
+keys still verify and serialise; an incorrect signature still returns 0.
+DSA verification also requires domain parameters. Parameterless public
+SubjectPublicKeyInfo can still be loaded and saved.
+
+File saves check for missing components before opening the output, so
+an incomplete key cannot truncate an existing file. EC.check_key remains
+an integer predicate, but now drains errors left by failed validation.
+DSA and EC private saves raise their module error on native failure;
+passphrase callback exceptions are preserved as the cause.
+
+DH, DSA and EC constructors check native pointer types even under
+optimisation. HTTPSConnection, HTTPSHandler and SSL_Transport reject
+an incompatible ssl_context with TypeError rather than AssertionError,
+so the same constructor checks run in the optimised test suite.
+
 ## Passphrase callbacks
 
 When a passphrase callback raises an `Exception` while a PEM private

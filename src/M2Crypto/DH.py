@@ -18,7 +18,7 @@ class DH(object):
     """Object interface to the Diffie-Hellman key exchange protocol."""
 
     def __init__(self, dh: C.DH, _pyfree: int = 0) -> None:
-        assert m2.dh_type_check(dh)
+        m2.dh_type_check(dh)
         self.dh = dh
         self._pyfree = _pyfree
 
@@ -31,13 +31,11 @@ class DH(object):
             self.m2_dh_free(self.dh)
 
     def __len__(self) -> int:
-        assert m2.dh_type_check(self.dh), "'dh' type error"
         return int(m2.dh_size(self.dh))
 
     def __getattr__(self, name: str) -> bytes:
         if name in ("p", "g", "pub", "priv"):
             method = getattr(m2, "dh_get_%s" % (name,))
-            assert m2.dh_type_check(self.dh), "'dh' type error"
             return method(self.dh)
         else:
             raise AttributeError
@@ -54,7 +52,6 @@ class DH(object):
         return self.dh
 
     def check_params(self) -> int:
-        assert m2.dh_type_check(self.dh), "'dh' type error"
         return m2.dh_check(self.dh)
 
     def gen_key(self) -> None:
@@ -63,7 +60,6 @@ class DH(object):
         For key rotation, create a new DH object from trusted parameters.
         Calling gen_key() again is not a guarantee of a fresh private key.
         """
-        assert m2.dh_type_check(self.dh), "'dh' type error"
         if m2.dh_generate_key(self.dh) != 1:
             raise DHError(Err.get_error() or "Failed to generate DH key")
 
@@ -73,11 +69,9 @@ class DH(object):
         Groups without an explicit subgroup order must use a safe prime.
         Parameter validity alone does not establish trust in their source.
         """
-        assert m2.dh_type_check(self.dh), "'dh' type error"
         return m2.dh_compute_key(self.dh, pubkey)
 
     def print_params(self, bio: BIO.BIO) -> int:
-        assert m2.dh_type_check(self.dh), "'dh' type error"
         return m2.dhparams_print(bio._ptr(), self.dh)
 
 

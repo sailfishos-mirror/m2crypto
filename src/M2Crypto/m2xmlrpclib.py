@@ -32,8 +32,8 @@ class SSL_Transport(Transport):
         if ssl_context is None:
             self.ssl_ctx = SSL.Context()
         else:
-            # FIX: Add assertion to make test_init_junk_ssl_context pass
-            assert isinstance(ssl_context, SSL.Context), ssl_context
+            if not isinstance(ssl_context, SSL.Context):
+                raise TypeError("ssl_context must be an SSL.Context")
             self.ssl_ctx = ssl_context
 
     @staticmethod

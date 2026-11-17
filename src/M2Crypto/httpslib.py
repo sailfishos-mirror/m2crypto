@@ -64,7 +64,8 @@ class HTTPSConnection(HTTPConnection):  # type: ignore [no-redef]
             raise ValueError("unknown keyword argument: %s", keys)
         try:
             self.ssl_ctx = ssl["ssl_context"]
-            assert isinstance(self.ssl_ctx, SSL.Context), self.ssl_ctx
+            if not isinstance(self.ssl_ctx, SSL.Context):
+                raise TypeError("ssl_context must be an SSL.Context")
         except KeyError:
             self.ssl_ctx = SSL.Context()
         HTTPConnection.__init__(self, host, port, timeout=timeout)

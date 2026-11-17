@@ -74,48 +74,48 @@ class DSATestCase(unittest.TestCase):
         with self.assertRaises(DSA.DSAError):
             DSA.load_key(self.param)
         dsa = DSA.load_params(self.param)
-        assert not dsa.check_key()
+        self.assertFalse(dsa.check_key())
         self.assertEqual(len(dsa), 1024)
 
     def test_sign(self):
         dsa = DSA.load_key(self.privkey)
-        assert dsa.check_key()
+        self.assertTrue(dsa.check_key())
         r, s = dsa.sign(self.data)
-        assert dsa.verify(self.data, r, s)
-        assert not dsa.verify(self.data, s, r)
+        self.assertTrue(dsa.verify(self.data, r, s))
+        self.assertFalse(dsa.verify(self.data, s, r))
 
     def test_sign_asn1(self):
         dsa = DSA.load_key(self.privkey)
         blob = dsa.sign_asn1(self.data)
-        assert dsa.verify_asn1(self.data, blob)
+        self.assertTrue(dsa.verify_asn1(self.data, blob))
 
     def test_sign_with_params_only(self):
         dsa = DSA.load_params(self.param)
-        with self.assertRaises(AssertionError):
+        with self.assertRaises(DSA.DSAError):
             dsa.sign(self.data)
-        with self.assertRaises(AssertionError):
+        with self.assertRaises(DSA.DSAError):
             dsa.sign_asn1(self.data)
 
     def test_pub_verify(self):
         dsa = DSA.load_key(self.privkey)
         r, s = dsa.sign(self.data)
         dsapub = DSA.load_pub_key(self.pubkey)
-        assert dsapub.check_key()
-        assert dsapub.verify(self.data, r, s)
+        self.assertTrue(dsapub.check_key())
+        self.assertTrue(dsapub.verify(self.data, r, s))
         with self.assertRaises(DSA.DSAError):
             dsapub.sign()
 
     def test_verify_fail(self):
         dsa = DSA.load_key(self.privkey)
         r, s = dsa.sign(self.data)
-        assert not dsa.verify(self.different_data, r, s)
+        self.assertFalse(dsa.verify(self.different_data, r, s))
 
     def test_verify_fail2(self):
         dsa = DSA.load_key(self.privkey)
         r, s = dsa.sign(self.data)
         dsa2 = DSA.load_params(self.param)
-        assert not dsa2.check_key()
-        with self.assertRaises(AssertionError):
+        self.assertFalse(dsa2.check_key())
+        with self.assertRaises(DSA.DSAError):
             dsa2.verify(self.data, r, s)
 
     def test_genparam_setparam_genkey(self):
@@ -125,11 +125,11 @@ class DSATestCase(unittest.TestCase):
         q = dsa.q
         g = dsa.g
         dsa2 = DSA.set_params(p, q, g)
-        assert not dsa2.check_key()
+        self.assertFalse(dsa2.check_key())
         dsa2.gen_key()
-        assert dsa2.check_key()
+        self.assertTrue(dsa2.check_key())
         r, s = dsa2.sign(self.data)
-        assert dsa2.verify(self.data, r, s)
+        self.assertTrue(dsa2.verify(self.data, r, s))
 
     def test_pub_key_from_params(self):
         dsa = DSA.gen_params(1024, self.callback)
@@ -140,9 +140,9 @@ class DSATestCase(unittest.TestCase):
         g = dsa.g
         pub = dsa.pub
         dsa2 = DSA.pub_key_from_params(p, q, g, pub)
-        assert dsa2.check_key()
+        self.assertTrue(dsa2.check_key())
         r, s = dsa.sign(self.data)
-        assert dsa2.verify(self.data, r, s)
+        self.assertTrue(dsa2.verify(self.data, r, s))
 
     def test_pub_key_without_params(self):
         # SubjectPublicKeyInfo with omitted p, q and g (RFC 3279, 2.3.2)

@@ -88,7 +88,8 @@ class HTTPSHandler(AbstractHTTPHandler):  # type: ignore [no-redef]
         AbstractHTTPHandler.__init__(self)
 
         if ssl_context is not None:
-            assert isinstance(ssl_context, SSL.Context), ssl_context
+            if not isinstance(ssl_context, SSL.Context):
+                raise TypeError("ssl_context must be an SSL.Context")
             self.ctx = ssl_context
         else:
             self.ctx = SSL.Context()

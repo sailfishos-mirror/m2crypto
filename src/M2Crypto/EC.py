@@ -132,7 +132,7 @@ class EC(object):
     """
 
     def __init__(self, ec: C.EC_KEY, _pyfree: int = 0) -> None:
-        assert m2.ec_key_type_check(ec), "'ec' type error"
+        m2.ec_key_type_check(ec)
         self.ec = ec
         self._pyfree = _pyfree
 
@@ -145,7 +145,6 @@ class EC(object):
             self.m2_ec_key_free(self.ec)
 
     def __len__(self) -> int:
-        assert m2.ec_key_type_check(self.ec), "'ec' type error"
         return m2.ec_key_keylen(self.ec)
 
     def gen_key(self) -> None:
@@ -157,7 +156,6 @@ class EC(object):
 
         to create an EC key pair.
         """
-        assert m2.ec_key_type_check(self.ec), "'ec' type error"
         if m2.ec_key_gen_key(self.ec) != 1:
             raise ECError(Err.get_error() or "Failed to generate EC key")
 
@@ -173,7 +171,6 @@ class EC(object):
         Sign the given digest using ECDSA. Returns a tuple (r,s), the two
         ECDSA signature parameters.
         """
-        assert self._check_key_type(), "'ec' type error"
         return m2.ecdsa_sign(self.ec, digest)
 
     def verify_dsa(self, digest: bytes, r: bytes, s: bytes) -> int:
@@ -181,15 +178,12 @@ class EC(object):
         Verify the given digest using ECDSA. r and s are the ECDSA
         signature parameters.
         """
-        assert self._check_key_type(), "'ec' type error"
         return m2.ecdsa_verify(self.ec, digest, r, s)
 
     def sign_dsa_asn1(self, digest: bytes) -> bytes:
-        assert self._check_key_type(), "'ec' type error"
         return m2.ecdsa_sign_asn1(self.ec, digest)
 
     def verify_dsa_asn1(self, digest: bytes, blob: bytes) -> int:
-        assert self._check_key_type(), "'ec' type error"
         return m2.ecdsa_verify_asn1(self.ec, digest, blob)
 
     def compute_dh_key(self, pub_key: "EC") -> Optional[bytes]:
@@ -199,7 +193,6 @@ class EC(object):
         shared key in binary as a buffer object. No Key Derivation Function is
         applied.
         """
-        assert self.check_key(), "key is not initialised"
         return m2.ecdh_compute_key(self.ec, pub_key.ec)
 
     def save_key_bio(
@@ -250,6 +243,7 @@ class EC(object):
                          the key.  The default is
                          util.passphrase_callback.
         """
+        m2.ec_key_require_private_key(self.ec)
         with BIO.openfile(file, "wb", private=True) as bio:
             return self.save_key_bio(bio, cipher, callback)
 
@@ -267,6 +261,7 @@ class EC(object):
 
         :param file: Name of filename to save key to.
         """
+        m2.ec_key_require_public_key(self.ec)
         with BIO.openfile(file, "wb") as bio:
             return m2.ec_key_write_pubkey(self.ec, bio._ptr())
 
@@ -284,11 +279,7 @@ class EC(object):
             self.save_key_bio(bio, cipher, callback)
             return bio.read()
 
-    def _check_key_type(self) -> int:
-        return m2.ec_key_type_check(self.ec)
-
     def check_key(self) -> int:
-        assert m2.ec_key_type_check(self.ec), "'ec' type error"
         return m2.ec_key_check_key(self.ec)
 
 
@@ -306,7 +297,7 @@ class EC_pub(EC):
         """
         Returns the public key in DER format as a buffer object.
         """
-        assert self.check_key(), "key is not initialised"
+        m2.ec_key_require_public_key(self.ec)
         if self.der is None:
             self.der = m2.ec_key_get_public_der(self.ec)
         return self.der
@@ -315,7 +306,6 @@ class EC_pub(EC):
         """
         Returns the public key as a byte string.
         """
-        assert self.check_key(), "key is not initialised"
         return m2.ec_key_get_public_key(self.ec)
 
     def as_pem(self):

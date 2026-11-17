@@ -70,11 +70,10 @@ class SSLTransportInitTests(unittest.TestCase):
 
     def test_init_junk_ssl_context(self):
         """Test instantiation with an invalid type for ssl_context."""
-        with self.assertRaises(AssertionError):
+        with self.assertRaises(TypeError):
             SSL_Transport(ssl_context=object())
 
-        # Test basic TypeError for positional args outside of SSL context
-        with self.assertRaises(AssertionError):
+        with self.assertRaises(TypeError):
             SSL_Transport("junk_arg")
 
 

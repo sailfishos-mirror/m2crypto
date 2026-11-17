@@ -61,6 +61,11 @@ jobs:
           python3 -mdoctest -v src/M2Crypto/SSL/Checker.py
           echo "Test task finished."
 
+      - name: Run optimised unittests
+        run: |
+          export PYTHONPATH=$(readlink -f build/lib.*)
+          PYTHONOPTIMIZE=1 python3 -munittest discover -b -v tests
+
       - name: Upload artifacts
         uses: https://code.forgejo.org/forgejo/upload-artifact@v4
         with:
@@ -119,6 +124,11 @@ jobs:
           python3 -munittest discover -b -v tests
           python3 -mdoctest -v src/M2Crypto/SSL/Checker.py
           echo "Test task finished."
+
+      - name: Run optimised unittests
+        run: |
+          export PYTHONPATH=$(readlink -f build/lib.*)
+          PYTHONOPTIMIZE=1 python3 -munittest discover -b -v tests
 
       - name: Upload artifacts
         uses: https://code.forgejo.org/forgejo/upload-artifact@v4

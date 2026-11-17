@@ -41,6 +41,43 @@ void dsa_init(PyObject *dsa_err) {
 }
 %}
 
+%inline %{
+int dsa_require_parameters(DSA *dsa) {
+    const BIGNUM *p, *q, *g;
+    DSA_get0_pqg(dsa, &p, &q, &g);
+    if (p == NULL || q == NULL || g == NULL) {
+        ERR_clear_error();
+        PyErr_SetString(_dsa_err, "DSA key has no domain parameters");
+        return -1;
+    }
+    return 1;
+}
+
+int dsa_require_pub_key(DSA *dsa) {
+    const BIGNUM *pub_key;
+    ERR_clear_error();
+    DSA_get0_key(dsa, &pub_key, NULL);
+    if (pub_key == NULL) {
+        PyErr_SetString(_dsa_err, "DSA key has no public key");
+        return -1;
+    }
+    return 1;
+}
+
+int dsa_require_priv_key(DSA *dsa) {
+    const BIGNUM *priv_key;
+    ERR_clear_error();
+    DSA_get0_key(dsa, NULL, &priv_key);
+    if (priv_key == NULL) {
+        PyErr_SetString(_dsa_err, "DSA key has no private key");
+        return -1;
+    }
+    if (dsa_require_pub_key(dsa) != 1)
+        return -1;
+    return dsa_require_parameters(dsa);
+}
+%}
+
 %typemap(out) DSA * {
     PyObject *self = NULL; /* bug in SWIG_NewPointerObj as of 3.0.5 */
 
@@ -304,10 +341,20 @@ PyObject *dsa_set_pub(DSA *dsa, PyObject *value) {
 }
 %}
 
-%threadallow dsa_write_params_bio;
 %inline %{
 int dsa_write_params_bio(DSA* dsa, BIO* f) {
-    return PEM_write_bio_DSAparams(f, dsa);
+    int ret;
+    if (dsa_require_parameters(dsa) != 1)
+        return -1;
+    Py_BEGIN_ALLOW_THREADS
+    ret = PEM_write_bio_DSAparams(f, dsa);
+    Py_END_ALLOW_THREADS
+    if (ret != 1) {
+        m2_PyErr_Msg(_dsa_err);
+        return -1;
+    }
+    ERR_clear_error();
+    return ret;
 }
 %}
 
@@ -315,12 +362,23 @@ int dsa_write_params_bio(DSA* dsa, BIO* f) {
 int dsa_write_key_bio(DSA* dsa, BIO* f, EVP_CIPHER *cipher, PyObject *pyfunc) {
     int ret;
 
+    if (dsa_require_priv_key(dsa) != 1)
+        return -1;
     Py_INCREF(pyfunc);
     Py_BEGIN_ALLOW_THREADS
     ret = PEM_write_bio_DSAPrivateKey(f, dsa, cipher, NULL, 0,
                                         passphrase_callback, (void *)pyfunc);
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
+    if (PyErr_Occurred()) {
+        m2_raise_from_callback(_dsa_err, "cannot save DSA key: passphrase callback failed");
+        return -1;
+    }
+    if (ret != 1) {
+        m2_PyErr_Msg(_dsa_err);
+        return -1;
+    }
+    ERR_clear_error();
     return ret;
 }
 %}
@@ -329,20 +387,41 @@ int dsa_write_key_bio(DSA* dsa, BIO* f, EVP_CIPHER *cipher, PyObject *pyfunc) {
 int dsa_write_key_bio_no_cipher(DSA* dsa, BIO* f, PyObject *pyfunc) {
     int ret;
 
+    if (dsa_require_priv_key(dsa) != 1)
+        return -1;
     Py_INCREF(pyfunc);
     Py_BEGIN_ALLOW_THREADS
     ret = PEM_write_bio_DSAPrivateKey(f, dsa, NULL, NULL, 0,
                                         passphrase_callback, (void *)pyfunc);
     Py_END_ALLOW_THREADS
     Py_DECREF(pyfunc);
+    if (PyErr_Occurred()) {
+        m2_raise_from_callback(_dsa_err, "cannot save DSA key: passphrase callback failed");
+        return -1;
+    }
+    if (ret != 1) {
+        m2_PyErr_Msg(_dsa_err);
+        return -1;
+    }
+    ERR_clear_error();
     return ret;
 }
 %}
 
-%threadallow dsa_write_pub_key_bio;
 %inline %{
 int dsa_write_pub_key_bio(DSA* dsa, BIO* f) {
-    return PEM_write_bio_DSA_PUBKEY(f, dsa);
+    int ret;
+    if (dsa_require_pub_key(dsa) != 1)
+        return -1;
+    Py_BEGIN_ALLOW_THREADS
+    ret = PEM_write_bio_DSA_PUBKEY(f, dsa);
+    Py_END_ALLOW_THREADS
+    if (ret != 1) {
+        m2_PyErr_Msg(_dsa_err);
+        return -1;
+    }
+    ERR_clear_error();
+    return ret;
 }
 %}
 
@@ -352,6 +431,8 @@ PyObject *dsa_sign(DSA *dsa, PyObject *value) {
     PyObject *tuple;
     DSA_SIG *sig;
 
+    if (dsa_require_priv_key(dsa) != 1)
+        return NULL;
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
         return NULL;
 
@@ -379,6 +460,8 @@ int dsa_verify(DSA *dsa, PyObject *value, PyObject *r, PyObject *s) {
     BIGNUM* pr, *ps;
     int ret;
 
+    if (dsa_require_pub_key(dsa) != 1 || dsa_require_parameters(dsa) != 1)
+        return -1;
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
         return -1;
     if (m2_PyObject_GetBufferInt(r, &rbuf, PyBUF_SIMPLE) == -1) {
@@ -444,6 +527,8 @@ PyObject *dsa_sign_asn1(DSA *dsa, PyObject *value) {
     PyObject *ret;
     unsigned int siglen;
 
+    if (dsa_require_priv_key(dsa) != 1)
+        return NULL;
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
         return NULL;
 
@@ -471,6 +556,8 @@ int dsa_verify_asn1(DSA *dsa, PyObject *value, PyObject *sig) {
     int ret;
     Py_buffer vbuf, sbuf;
 
+    if (dsa_require_pub_key(dsa) != 1 || dsa_require_parameters(dsa) != 1)
+        return -1;
     if (m2_PyObject_GetBufferInt(value, &vbuf, PyBUF_SIMPLE) == -1)
       return -1;
     if (m2_PyObject_GetBufferInt(sig, &sbuf, PyBUF_SIMPLE) == -1) {

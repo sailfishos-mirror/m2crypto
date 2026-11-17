@@ -47,7 +47,7 @@ class DSA:
         Use one of the factory functions to create an instance.
         :param dsa: binary representation of OpenSSL DSA type
         """
-        assert m2.dsa_type_check(dsa), "'dsa' type error"
+        m2.dsa_type_check(dsa)
         self.dsa = dsa
         self._pyfree = _pyfree
 
@@ -65,7 +65,6 @@ class DSA:
 
         :return:  the DSA key length in bits
         """
-        assert m2.dsa_type_check(self.dsa), "'dsa' type error"
         return m2.dsa_keylen(self.dsa)
 
     def __getattr__(self, name: str) -> bytes:
@@ -78,7 +77,6 @@ class DSA:
         """
         if name in ["p", "q", "g", "pub", "priv"]:
             method = getattr(m2, "dsa_get_%s" % (name,))
-            assert m2.dsa_type_check(self.dsa), "'dsa' type error"
             return method(self.dsa)
         else:
             raise AttributeError
@@ -114,7 +112,6 @@ class DSA:
         """
         Generate a key pair.
         """
-        assert m2.dsa_type_check(self.dsa), "'dsa' type error"
         if m2.dsa_gen_key(self.dsa) != 1:
             raise DSAError(Err.get_error() or "Failed to generate DSA key")
 
@@ -125,6 +122,7 @@ class DSA:
         :param filename: Save the DSA parameters to this file.
         :return:         1 (true) if successful
         """
+        m2.dsa_require_parameters(self.dsa)
         with BIO.openfile(filename, "wb") as bio:
             ret = m2.dsa_write_params_bio(self.dsa, bio._ptr())
 
@@ -153,6 +151,7 @@ class DSA:
                          to encrypt the private key.
         :return:         1 (true) if successful
         """
+        m2.dsa_require_priv_key(self.dsa)
         with BIO.openfile(filename, "wb", private=True) as bio:
             ret = self.save_key_bio(bio, cipher, callback)
 
@@ -190,6 +189,7 @@ class DSA:
                          to this file.
         :return:         1 (true) if successful
         """
+        m2.dsa_require_pub_key(self.dsa)
         with BIO.openfile(filename, "wb") as bio:
             ret = self.save_pub_key_bio(bio)
 
@@ -214,7 +214,6 @@ class DSA:
         :return:       DSA signature, a tuple of two values, r and s,
                        both "byte strings".
         """
-        assert self.check_key(), "key is not initialised"
         return m2.dsa_sign(self.dsa, digest)
 
     def verify(self, digest: bytes, r: bytes, s: bytes) -> int:
@@ -228,15 +227,12 @@ class DSA:
         :param s:      s value of the signature, a "byte string"
         :return:       1 (true) if verify succeeded, 0 if failed
         """
-        assert self.check_key(), "key is not initialised"
         return m2.dsa_verify(self.dsa, digest, r, s)
 
     def sign_asn1(self, digest):
-        assert self.check_key(), "key is not initialised"
         return m2.dsa_sign_asn1(self.dsa, digest)
 
     def verify_asn1(self, digest, blob):
-        assert self.check_key(), "key is not initialised"
         return m2.dsa_verify_asn1(self.dsa, digest, blob)
 
     def check_key(self):
@@ -245,7 +241,6 @@ class DSA:
 
         :return:  1 (true) if a valid private key
         """
-        assert m2.dsa_type_check(self.dsa), "'dsa' type error"
         return m2.dsa_check_key(self.dsa)
 
 

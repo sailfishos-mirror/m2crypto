@@ -29,15 +29,11 @@ class ECDSATestCase(unittest.TestCase):
     data = hashlib.sha256(b"Can you spell subliminal channel?").digest()
 
     def setUp(self):
-        assert os.path.exists(self.errkey) and os.access(
-            self.errkey, os.R_OK
-        ), "Cannot access errkey file {}".format(self.errkey)
-        assert os.path.exists(self.privkey) and os.access(
-            self.privkey, os.R_OK
-        ), "Cannot access privkey file {}".format(self.privkey)
-        assert os.path.exists(self.pubkey) and os.access(
-            self.pubkey, os.R_OK
-        ), "Cannot access pubkey file {}".format(self.pubkey)
+        for path in (self.errkey, self.privkey, self.pubkey):
+            self.assertTrue(
+                os.path.exists(path) and os.access(path, os.R_OK),
+                "Cannot access key file {}".format(path),
+            )
 
     def callback(self, *args):
         pass
@@ -67,13 +63,13 @@ class ECDSATestCase(unittest.TestCase):
             ec.sign_dsa(self.data)
         ec = EC.load_key(self.privkey)
         r, s = ec.sign_dsa(self.data)
-        assert ec.verify_dsa(self.data, r, s)
-        assert not ec.verify_dsa(self.data, s, r)
+        self.assertTrue(ec.verify_dsa(self.data, r, s))
+        self.assertFalse(ec.verify_dsa(self.data, s, r))
 
     def test_sign_dsa_asn1(self):
         ec = EC.load_key(self.privkey)
         blob = ec.sign_dsa_asn1(self.data)
-        assert ec.verify_dsa_asn1(self.data, blob)
+        self.assertTrue(ec.verify_dsa_asn1(self.data, blob))
         with self.assertRaises(EC.ECError):
             ec.verify_dsa_asn1(blob, self.data)
 
@@ -81,8 +77,8 @@ class ECDSATestCase(unittest.TestCase):
         ec = EC.load_key(self.privkey)
         r, s = ec.sign_dsa(self.data)
         ec2 = EC.load_pub_key(self.pubkey)
-        assert ec2.verify_dsa(self.data, r, s)
-        assert not ec2.verify_dsa(self.data, s, r)
+        self.assertTrue(ec2.verify_dsa(self.data, r, s))
+        self.assertFalse(ec2.verify_dsa(self.data, s, r))
 
     def test_pub_outlives_key_pair(self):
         # The EC_pub returned by pub() shares the key pair's EC_KEY; it
@@ -93,10 +89,12 @@ class ECDSATestCase(unittest.TestCase):
         del ec
         other = EC.gen_params(EC.NID_prime256v1)
         other.gen_key()
-        assert ec_pub.check_key()
+        self.assertTrue(ec_pub.check_key())
         self.assertEqual(ec_pub.get_der(), EC.load_pub_key(self.pubkey).get_der())
-        assert ec_pub.verify_dsa(self.data, r, s)
-        assert not ec_pub.verify_dsa_asn1(self.data, other.sign_dsa_asn1(self.data))
+        self.assertTrue(ec_pub.verify_dsa(self.data, r, s))
+        self.assertFalse(
+            ec_pub.verify_dsa_asn1(self.data, other.sign_dsa_asn1(self.data))
+        )
 
     def test_genparam(self):
         ec = EC.gen_params(tested_curve[0])
@@ -109,9 +107,9 @@ class ECDSATestCase(unittest.TestCase):
         ec_pub = ec.pub()
         k = ec_pub.get_key()
         ec2 = EC.pub_key_from_params(curve, k)
-        assert ec2.check_key()
+        self.assertTrue(ec2.check_key())
         r, s = ec.sign_dsa(self.data)
-        assert ec2.verify_dsa(self.data, r, s)
+        self.assertTrue(ec2.verify_dsa(self.data, r, s))
 
     def assert_clean_error(self, error_type, call, repeat=4):
         """Repeat call at one call site and require exactly error_type.

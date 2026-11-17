@@ -115,7 +115,7 @@ class ObjectsTestCase(unittest.TestCase):
         x509_n = m2.x509_name_new()
         for o in [tuple2x509_name_entry(x) for x in tl]:
             m2.x509_name_add_entry(x509_n, o._ptr(), -1, 0)
-            o._pyfree = 0  # Take care of underlying object
+            # X509_NAME_add_entry copies the entry; o still owns its original.
         n1 = X509.X509_Name(x509_n, _pyfree=1)
 
         self.assertEqual(n.as_text(), n1.as_text(), n1.as_text())

@@ -9,6 +9,7 @@ Author: Heikki Toivonen
 """
 
 import logging
+import sys
 
 from M2Crypto import BIO, Rand, m2
 from tests import unittest
@@ -151,6 +152,91 @@ class CipherStreamTestCase(unittest.TestCase):
     def test_nosuchalgo(self):
         with self.assertRaises(ValueError):
             self.try_algo("nosuchalgo4567")
+
+    @unittest.skipIf(
+        m2.OPENSSL_VERSION_NUMBER < 0x30000000,
+        "BIO_set_cipher has no status before OpenSSL 3",
+    )
+    def test_native_cipher_failure_releases_buffers(self):
+        # Do not change global providers just to induce a failure. Recent
+        # OpenSSL builds expose legacy methods that cannot be initialised.
+        for name in ("bf_cbc", "rc4", "des_cbc", "rc2_40_cbc"):
+            factory = getattr(m2, name, None)
+            if factory is None:
+                continue
+            native = m2.bio_new(m2.bio_f_cipher())
+            key = bytearray(b"k" * 32)
+            iv = bytearray(b"i" * 16)
+            try:
+                try:
+                    m2.bio_set_cipher(native, factory(), key, iv, 1)
+                except OSError:
+                    # A leaked Py_buffer keeps each bytearray exported.
+                    key.append(0)
+                    iv.append(0)
+                    self.assertEqual(m2.err_peek_error(), 0)
+                    return
+            finally:
+                m2.bio_free(native)
+                m2.err_clear_error()
+        self.skipTest("no unavailable legacy cipher on this runtime")
+
+    def test_native_write_failure_releases_buffer(self):
+        for _ in range(4):
+            native = m2.bio_new(m2.bio_s_mem())
+            m2.bio_set_flags(native, m2.BIO_FLAGS_MEM_RDONLY)
+            data = bytearray(b"read-only BIO")
+            try:
+                with self.assertRaises(BIO.BIOError):
+                    m2.bio_write(native, data)
+                data.append(0)
+                self.assertEqual(m2.err_peek_error(), 0)
+            finally:
+                m2.bio_free(native)
+                m2.err_clear_error()
+        # Preserve a zero result when a backend queues no error.
+        native = m2.bio_new_file("tests/server_cert.pem", "r")
+        data = bytearray(b"read-only file BIO")
+        try:
+            self.assertEqual(m2.bio_write(native, data), 0)
+            data.append(0)
+            self.assertEqual(m2.err_peek_error(), 0)
+        finally:
+            m2.bio_free(native)
+            m2.err_clear_error()
+        with BIO.MemoryBuffer() as control:
+            data = bytearray(b"healthy write")
+            self.assertEqual(m2.bio_write(control._ptr(), data), len(data))
+            data.append(0)
+            self.assertEqual(control.read(), b"healthy write")
+
+    @unittest.skipIf(sys.version_info < (3, 12), "needs Python buffer protocol hooks")
+    def test_release_hook_cannot_erase_native_write_error(self):
+        class DrainingBuffer:
+            def __init__(self):
+                self.data = bytearray(b"blocked")
+                self.released = 0
+
+            def __buffer__(self, flags):
+                return memoryview(self.data)
+
+            def __release_buffer__(self, view):
+                self.released += 1
+                m2.err_clear_error()
+
+        for _ in range(4):
+            value = DrainingBuffer()
+            native = m2.bio_new(m2.bio_s_mem())
+            m2.bio_set_flags(native, m2.BIO_FLAGS_MEM_RDONLY)
+            try:
+                with self.assertRaises(BIO.BIOError):
+                    m2.bio_write(native, value)
+                self.assertEqual(value.released, 1)
+                value.data.append(0)
+                self.assertEqual(m2.err_peek_error(), 0)
+            finally:
+                m2.bio_free(native)
+                m2.err_clear_error()
 
     def test_short_key_iv(self):
         cf = BIO.CipherStream(BIO.MemoryBuffer())

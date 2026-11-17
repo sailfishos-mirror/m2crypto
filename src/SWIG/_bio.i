@@ -192,6 +192,7 @@ PyObject *bio_gets(BIO *bio, int num) {
 
 int bio_write(BIO *bio, PyObject *from) {
     Py_buffer fbuf;
+    PyObject *exc_type = NULL, *exc_value = NULL, *exc_traceback = NULL;
     int ret;
 
     if (m2_PyObject_GetBufferInt(from, &fbuf, PyBUF_SIMPLE) == -1)
@@ -201,13 +202,23 @@ int bio_write(BIO *bio, PyObject *from) {
     ERR_clear_error();
     ret = BIO_write(bio, fbuf.buf, fbuf.len);
     Py_END_ALLOW_THREADS
-    if (ret < 0) {
-        if (ERR_peek_error()) {
-            m2_PyErr_Msg(_bio_err);
-            return -1;
-        }
+    if (PyErr_Occurred()) {
+        ERR_clear_error();
+        ret = -1;
+    } else if (ret <= 0 && ERR_peek_error()) {
+        m2_PyErr_Msg(_bio_err);
+        ret = -1;
     }
+    /* A Python buffer-release hook can run arbitrary Python and change
+     * the OpenSSL queue. Classify first, then protect the raised error
+     * while cleanup runs with no Python exception pending. */
+    PyErr_Fetch(&exc_type, &exc_value, &exc_traceback);
     m2_PyBuffer_Release(from, &fbuf);
+    if (exc_type != NULL) {
+        PyErr_Clear();
+        PyErr_Restore(exc_type, exc_value, exc_traceback);
+    }
+    ERR_clear_error();
     return ret;
 }
 
@@ -304,6 +315,9 @@ PyObject *bio_set_cipher(BIO *b, EVP_CIPHER *c, PyObject *key, PyObject *iv, int
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
     if (!BIO_set_cipher(b, (const EVP_CIPHER *)c,
             (unsigned char *)kbuf.buf, (unsigned char *)ibuf.buf, op)) {
+        m2_PyBuffer_Release(iv, &ibuf);
+        m2_PyBuffer_Release(key, &kbuf);
+        ERR_clear_error();
         PyErr_SetString(PyExc_OSError, "Setting of cipher failed.");
         return NULL;
     }

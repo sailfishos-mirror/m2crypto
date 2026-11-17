@@ -81,6 +81,25 @@ static PyObject *ssl_set_tmp_rsa_cb_func;
 
 %include constraints.i
 %include _threads.i
+/* These are internal native state, not writable Python globals. Hiding
+ * them also avoids SWIG's leaking SwigVarLink container for cvar. */
+%ignore _bio_err;
+%ignore methods_fdp;
+%ignore _rand_err;
+%ignore _evp_err;
+%ignore _dh_err;
+%ignore _rsa_err;
+%ignore _dsa_err;
+%ignore _ssl_err;
+%ignore _ssl_timeout_err;
+%ignore _x509_err;
+%ignore _pkcs7_err;
+%ignore _smime_err;
+%ignore _util_err;
+%ignore _ec_err;
+%ignore _provider_err;
+%ignore _engine_err;
+
 %include _lib.i
 %include _bio.i
 %include _bn.i

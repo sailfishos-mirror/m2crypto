@@ -118,9 +118,11 @@ PKCS7 *pkcs7_sign1(X509 *x509, EVP_PKEY *pkey, STACK_OF(X509) *stack, BIO *bio, 
         return NULL;
     }
     if (PKCS7_sign_add_signer(p7, x509, pkey, hash, flags) == NULL) {
+        PKCS7_free(p7);
         return NULL;
     }
     if (PKCS7_final(p7, bio, flags) != 1) {
+        PKCS7_free(p7);
         return NULL;
     }
     return p7;

@@ -74,11 +74,15 @@ class EngineTestCase(unittest.TestCase):
         Engine.load_openssl()
         e = Engine.Engine("openssl")
         e.set_default()
-        try:
-            with self.assertRaises(Engine.EngineError):
-                e.load_certificate("/dev/null")
-        except SystemError:
-            pass
+        for call in (
+            lambda: e.load_certificate("/dev/null"),
+            lambda: m2.engine_load_certificate(e._ptr, "/dev/null"),
+        ):
+            for _ in range(4):
+                with self.assertRaises(Engine.EngineError) as cm:
+                    call()
+                self.assertNotIsInstance(cm.exception, SystemError)
+                self.assertEqual(m2.err_peek_error(), 0)
 
 
 def suite():

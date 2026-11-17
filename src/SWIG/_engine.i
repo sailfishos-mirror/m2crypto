@@ -185,6 +185,7 @@ extern EVP_PKEY *ENGINE_load_public_key(ENGINE *e, const char *key_id,
  * pkcs11 engine has this control.
  */
 %warnfilter(454) _engine_err;
+M2_OWNED_POINTER_RESULT(X509, X509_free)
 %inline %{
 static PyObject *_engine_err;
 
@@ -200,13 +201,23 @@ X509 * engine_load_certificate(ENGINE *e, const char * slot) {
     } cbd;
     cbd.slot = slot;
     cbd.cert = NULL;
-    if (!ENGINE_ctrl_cmd(e, "LOAD_CERT_CTRL", 0, &cbd, NULL, 0)) {
+    int ret = ENGINE_ctrl_cmd(e, "LOAD_CERT_CTRL", 0, &cbd, NULL, 0);
+    if (PyErr_Occurred()) {
+        X509_free(cbd.cert);
+        ERR_clear_error();
+        return NULL;
+    }
+    if (!ret || cbd.cert == NULL) {
+        X509_free(cbd.cert);
+        ERR_clear_error();
         PyErr_SetString(_engine_err, "cannot load certificate");
         return NULL;
     }
+    ERR_clear_error();
     return cbd.cert;
 }
 %}
+%typemap(out) X509 *;
 
 /* These flags are used to control combinations of algorithm (methods)
  * by bitwise "OR"ing. */

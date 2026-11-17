@@ -8,7 +8,7 @@ Copyright (C) 2006 Open Source Applications Foundation. All Rights Reserved.
 import base64
 import os.path
 
-from M2Crypto import BIO, EVP, Rand, SMIME, X509
+from M2Crypto import BIO, EVP, Rand, SMIME, X509, m2
 from tests import unittest
 
 
@@ -25,6 +25,34 @@ def verify_cb_dummy_function(ok, ctx):
 def verify_cb_rejects_cert_from_heikki_toivonen(ok, ctx):
     cert = ctx.get_current_cert()
     return "Heikki Toivonen" not in cert.get_issuer().as_text()
+
+
+class NativeSigningFailureTests(unittest.TestCase):
+    def test_failed_signing_then_valid_signing(self):
+        cert = X509.load_cert("tests/server.pem")
+        # A mismatched private key and a matching public-only key exercise
+        # failures while adding/finalising a signer without leaking p7.
+        keys = (EVP.load_key("tests/recipient_key.pem"), cert.get_pubkey())
+        for key in keys:
+            for _ in range(4):
+                with BIO.MemoryBuffer(b"signing failure") as bio:
+                    with self.assertRaises(SMIME.SMIME_Error):
+                        m2.pkcs7_sign0(
+                            cert.x509,
+                            key.pkey,
+                            bio._ptr(),
+                            m2.sha256(),
+                            SMIME.PKCS7_DETACHED,
+                        )
+                self.assertEqual(m2.err_peek_error(), 0)
+        key = EVP.load_key("tests/server_key.pem")
+        with BIO.MemoryBuffer(b"valid signing control") as bio:
+            result = m2.pkcs7_sign0(
+                cert.x509, key.pkey, bio._ptr(), m2.sha256(), SMIME.PKCS7_DETACHED
+            )
+        self.assertIsNotNone(result)
+        m2.pkcs7_free(result)
+        self.assertEqual(m2.err_peek_error(), 0)
 
 
 class SMIMETestCase(unittest.TestCase):

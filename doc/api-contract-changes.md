@@ -254,6 +254,26 @@ and had no destruction callback, so it leaked even on successful calls.
 Native integrations should allocate and manage their own OpenSSL ex_data
 indices rather than sharing M2Crypto's logical indices.
 
+## BIO buffer cleanup
+
+Failed BIO cipher initialisation releases both key and IV buffer exports.
+BIO writes release their input export on every exit and preserve the write's
+error even if a Python buffer-release hook changes the OpenSSL queue. A zero
+or negative result without a queued error remains available to the caller;
+a queued native failure raises BIOError rather than poisoning later calls.
+
+## Native diagnostic repairs
+
+ENGINE certificate loading raises EngineError on a failed or empty result,
+including raw m2 calls, rather than returning a value with an exception set.
+Partial PKCS7 signing results are freed when signer setup or finalisation
+fails. The exception/error-queue contracts remain unchanged.
+
+Private native error-class and BIO-method pointers are no longer exposed
+through SWIG's writable cvar container. These internal globals were not a
+supported Python interface. Removing those bindings also avoids a generated
+SWIG variable-link allocation leak.
+
 ## ENGINE references
 
 `Engine.init()` is idempotent while the wrapper holds a functional

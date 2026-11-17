@@ -22,6 +22,11 @@ class UtilTestCase(unittest.TestCase):
         self.assertEqual(util.passphrase_callback(False), b"qwerty")
         mocked_getpass.assert_called_once_with("Enter passphrase:")
 
+    def test_internal_swig_state_is_not_exported(self):
+        # Private exception and BIO-method pointers are not Python globals.
+        # With no variable bindings SWIG does not allocate its cvar object.
+        self.assertFalse(hasattr(m2, "cvar"))
+
     def test_string_to_hex_non_nul_terminated(self):
         data = bytearray(b"41424344" + b"45464748")
         view = memoryview(data)[:8]

@@ -1,6 +1,13 @@
 Unreleased
 ----------
 
+- Failed BIO cipher initialisation releases key/IV buffer exports, and
+  failed writes release their input exports without losing the native
+  error when a Python buffer-release hook runs.
+- ENGINE certificate-load failures raise EngineError directly, including
+  on Python 3.6. S/MIME signing frees partial PKCS7 objects on failure.
+- Private SWIG error/BIO globals are no longer exported as a writable
+  cvar object, avoiding a generated module-initialisation leak.
 - RSA ex_data integers now have native lifetime and duplication callbacks,
   so replacing data or freeing a key no longer leaks boxed values. Numeric
   indices are M2Crypto-local, not direct native ex_data slots.

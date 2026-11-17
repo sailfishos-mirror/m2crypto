@@ -1,6 +1,9 @@
 Unreleased
 ----------
 
+- RSA ex_data integers now have native lifetime and duplication callbacks,
+  so replacing data or freeing a key no longer leaks boxed values. Numeric
+  indices are M2Crypto-local, not direct native ex_data slots.
 - SSL contexts release passphrase callbacks on replacement/destruction
   without hiding callback-owner cycles. Certificate and key loads pin
   callback userdata across reentrant replacement and preserve its errors.

@@ -7,6 +7,58 @@
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
 #include <openssl/opensslv.h>
+
+/* Public indices are logical M2Crypto indices, not native ex_data slots.
+ * One registered slot owns the values, including zero, for the RSA's lifetime.
+ * Native ex_data copies must own independent lists; reference-counted RSA
+ * aliases intentionally share the same list. These callbacks need no GIL. */
+typedef struct m2_rsa_ex_data_st {
+    int index;
+    long value;
+    struct m2_rsa_ex_data_st *next;
+} m2_rsa_ex_data;
+
+static int m2_rsa_ex_data_index = -1;
+
+static void m2_rsa_ex_data_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
+                                int index, long argl, void *argp) {
+    m2_rsa_ex_data *entry = ptr;
+    while (entry != NULL) {
+        m2_rsa_ex_data *next = entry->next;
+        OPENSSL_free(entry);
+        entry = next;
+    }
+}
+
+static int m2_rsa_ex_data_dup(CRYPTO_EX_DATA *to, const CRYPTO_EX_DATA *from,
+#if OPENSSL_VERSION_NUMBER < 0x30000000L
+                              void *from_data,
+#else
+                              void **from_data,
+#endif
+                              int index, long argl, void *argp) {
+    /* OpenSSL 1.1.1 declares this pointer-to-pointer as void *. */
+    void **source_data = from_data;
+    const m2_rsa_ex_data *entry = *source_data;
+    m2_rsa_ex_data *copy = NULL;
+    m2_rsa_ex_data **tail = &copy;
+
+    while (entry != NULL) {
+        m2_rsa_ex_data *item = OPENSSL_malloc(sizeof(*item));
+        if (item == NULL) {
+            m2_rsa_ex_data_free(NULL, copy, NULL, 0, 0, NULL);
+            return 0;
+        }
+        item->index = entry->index;
+        item->value = entry->value;
+        item->next = NULL;
+        *tail = item;
+        tail = &item->next;
+        entry = entry->next;
+    }
+    *source_data = copy;
+    return 1;
+}
 %}
 
 %apply Pointer NONNULL { RSA * };
@@ -48,6 +100,12 @@ void rsa_init(PyObject *rsa_err) {
     _rsa_err = rsa_err;
 }
 %}
+
+%exception rsa_set_ex_data {
+    $action
+    if (PyErr_Occurred())
+        SWIG_fail;
+}
 
 /* NULL with RSAError for a callback failure; None for a parse failure,
  * which RSA.load_key_bio() reports from the OpenSSL queue. */
@@ -564,24 +622,62 @@ int rsa_check_pub_key(RSA *rsa) {
 }
 
 int rsa_set_ex_data(RSA *rsa, int index, long data) {
-    long *data_buf;
-    data_buf = PyMem_Malloc(sizeof(long));
-    *data_buf = data;
-    return RSA_set_ex_data(rsa, index, data_buf);
-}
+    m2_rsa_ex_data *head, *entry;
 
+    ERR_clear_error();
+    if (index < 0)
+        return 0;
 
-PyObject *rsa_get_ex_data(RSA *rsa, int index) {
-    long *data;
-
-    data = RSA_get_ex_data(rsa, index);
-
-    if (data == 0) {
-        PyErr_SetString(_rsa_err, ERR_reason_error_string(ERR_get_error()));
-        return NULL;
+    /* Set/get hold the GIL, which serializes lazy index registration. */
+    if (m2_rsa_ex_data_index < 0) {
+        m2_rsa_ex_data_index = RSA_get_ex_new_index(
+            0, NULL, NULL, m2_rsa_ex_data_dup, m2_rsa_ex_data_free);
+        if (m2_rsa_ex_data_index < 0) {
+            ERR_clear_error();
+            PyErr_NoMemory();
+            return 0;
+        }
     }
 
-    return PyLong_FromLong(*data);
+    head = RSA_get_ex_data(rsa, m2_rsa_ex_data_index);
+    for (entry = head; entry != NULL; entry = entry->next) {
+        if (entry->index == index) {
+            entry->value = data;
+            return 1;
+        }
+    }
+
+    entry = OPENSSL_malloc(sizeof(*entry));
+    if (entry == NULL) {
+        ERR_clear_error();
+        PyErr_NoMemory();
+        return 0;
+    }
+    entry->index = index;
+    entry->value = data;
+    entry->next = head;
+    if (!RSA_set_ex_data(rsa, m2_rsa_ex_data_index, entry)) {
+        OPENSSL_free(entry);
+        ERR_clear_error();
+        PyErr_NoMemory();
+        return 0;
+    }
+    return 1;
+}
+
+PyObject *rsa_get_ex_data(RSA *rsa, int index) {
+    const m2_rsa_ex_data *entry = NULL;
+
+    ERR_clear_error();
+    if (index >= 0 && m2_rsa_ex_data_index >= 0)
+        entry = RSA_get_ex_data(rsa, m2_rsa_ex_data_index);
+    for (; entry != NULL; entry = entry->next) {
+        if (entry->index == index)
+            return PyLong_FromLong(entry->value);
+    }
+
+    PyErr_SetString(_rsa_err, "RSA ex_data index is unset");
+    return NULL;
 }
 %}
 

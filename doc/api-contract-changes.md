@@ -238,6 +238,22 @@ until garbage collection.
 `getaddrinfo()` in turn. The post-connection check still uses the host
 name, not the address.
 
+## RSA application data
+
+RSA.set_ex_data and the raw binding retain integer values in storage owned
+by the native RSA object. Replacement updates the stored value, shared RSA
+references see the same data, and native duplication deep-copies the map.
+Zero, negative values and the full C long range still round-trip. A negative
+set index returns 0; an unset get index raises RSAError with an explicit
+message rather than attempting to format a missing OpenSSL reason.
+
+Indices are now logical M2Crypto indices stored in one privately registered
+native slot. Native code must not expect a boxed long pointer at
+RSA_get_ex_data(rsa, application_index). That representation was undocumented
+and had no destruction callback, so it leaked even on successful calls.
+Native integrations should allocate and manage their own OpenSSL ex_data
+indices rather than sharing M2Crypto's logical indices.
+
 ## ENGINE references
 
 `Engine.init()` is idempotent while the wrapper holds a functional

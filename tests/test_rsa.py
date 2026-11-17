@@ -4,12 +4,14 @@
 
 Copyright (c) 2000 Ng Pheng Siong. All rights reserved."""
 
+import gc
 import hashlib
 import logging
 import os
+import struct
 import tempfile
 
-from M2Crypto import BIO, RSA, Rand, X509, m2
+from M2Crypto import BIO, EVP, RSA, Rand, X509, m2
 from tests import unittest
 from tests.fips import fips_mode
 
@@ -424,11 +426,90 @@ class RSATestCase(unittest.TestCase):
             rsa.verify(digest, other_signature)
 
     def test_rsa_ex_data(self):
-        rsa = RSA.gen_key(2048, m2.RSA_F4)
-        ret = rsa.set_ex_data(1, 22)
+        rsa = RSA.load_key(self.privkey)
+        self.assertEqual(rsa.set_ex_data(1, 22), 1)
         data = rsa.get_ex_data(1)
         self.assertEqual(data, 22)
         self.assertIsInstance(data, int)
+
+    def test_rsa_ex_data_repeated_set_get(self):
+        for _ in range(10):
+            rsa = RSA.load_key(self.privkey)
+            self.assertEqual(rsa.set_ex_data(0, 0), 1)
+            self.assertEqual(rsa.set_ex_data(1, 22), 1)
+            self.assertEqual(rsa.set_ex_data(7, -22), 1)
+            for value in range(-50, 51):
+                self.assertEqual(rsa.set_ex_data(0, value), 1)
+                self.assertEqual(rsa.get_ex_data(0), value)
+                self.assertEqual(rsa.get_ex_data(1), 22)
+                self.assertEqual(rsa.get_ex_data(7), -22)
+
+    def test_rsa_ex_data_missing_entry(self):
+        rsa = RSA.load_key(self.privkey)
+        for index in (-1, 0, 1, 7):
+            for _ in range(5):
+                with self.assertRaisesRegex(RSA.RSAError, "ex_data index is unset"):
+                    rsa.get_ex_data(index)
+                self.assertEqual(m2.err_peek_error(), 0)
+        self.assertEqual(rsa.set_ex_data(-1, 22), 0)
+        self.assertEqual(m2.err_peek_error(), 0)
+        self.assertEqual(rsa.set_ex_data(0, 0), 1)
+        self.assertEqual(rsa.get_ex_data(0), 0)
+        with self.assertRaises(RSA.RSAError):
+            rsa.get_ex_data(1)
+        self.assertEqual(m2.err_peek_error(), 0)
+
+    def test_rsa_ex_data_independent_keys(self):
+        first = RSA.load_key(self.privkey)
+        second = RSA.load_key(self.privkey)
+        self.assertEqual(first.set_ex_data(0, 11), 1)
+        with self.assertRaises(RSA.RSAError):
+            second.get_ex_data(0)
+        self.assertEqual(second.set_ex_data(0, -22), 1)
+        self.assertEqual(first.get_ex_data(0), 11)
+        self.assertEqual(second.get_ex_data(0), -22)
+        del first
+        gc.collect()
+        self.assertEqual(second.get_ex_data(0), -22)
+
+    def test_rsa_ex_data_shared_native_key(self):
+        rsa = RSA.load_key(self.privkey)
+        pkey = EVP.PKey()
+        self.assertEqual(pkey.assign_rsa(rsa), 1)
+        alias = pkey.get_rsa()
+        self.assertEqual(rsa.set_ex_data(0, 11), 1)
+        self.assertEqual(alias.get_ex_data(0), 11)
+        self.assertEqual(alias.set_ex_data(0, -22), 1)
+        self.assertEqual(rsa.get_ex_data(0), -22)
+        del rsa, pkey
+        gc.collect()
+        self.assertEqual(alias.get_ex_data(0), -22)
+        self.assertEqual(alias.set_ex_data(0, 0), 1)
+        self.assertEqual(alias.get_ex_data(0), 0)
+
+    def test_rsa_ex_data_raw_boundaries(self):
+        long_max = (1 << (struct.calcsize("l") * 8 - 1)) - 1
+        int_max = (1 << (struct.calcsize("i") * 8 - 1)) - 1
+        rsa = m2.rsa_new()
+        try:
+            for index in (0, 1, int_max):
+                for value in (0, -1, 1, -long_max - 1, long_max):
+                    self.assertEqual(m2.rsa_set_ex_data(rsa, index, value), 1)
+                    self.assertEqual(m2.rsa_get_ex_data(rsa, index), value)
+            for index in (0, 1, int_max):
+                self.assertEqual(m2.rsa_get_ex_data(rsa, index), long_max)
+            for value in (-long_max - 2, long_max + 1):
+                with self.assertRaises(OverflowError):
+                    m2.rsa_set_ex_data(rsa, 0, value)
+                self.assertEqual(m2.rsa_get_ex_data(rsa, 0), long_max)
+            self.assertEqual(m2.rsa_set_ex_data(rsa, -1, 22), 0)
+            for index in (-1, 2):
+                for _ in range(5):
+                    with self.assertRaisesRegex(RSA.RSAError, "ex_data index is unset"):
+                        m2.rsa_get_ex_data(rsa, index)
+                    self.assertEqual(m2.err_peek_error(), 0)
+        finally:
+            m2.rsa_free(rsa)
 
 
 def suite():

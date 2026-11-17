@@ -165,6 +165,27 @@ two `ProxyHandler` instances, are accepted as in `urllib.request`.
 `build_opener()` without a context still uses a default `SSL.Context`,
 which does not verify peers.
 
+## SSL file lifetimes
+
+Connection.makefile() returns a buffered binary file over a SocketIO
+adapter. Closing the file leaves its SSL.Connection open. Binary read,
+write and read/write modes are supported; unbuffered mode is not.
+Explicit Connection.close() still closes the socket immediately even
+when files remain open. This is not socket.socket's deferred-close
+contract. The file keeps the Python Connection alive until detached.
+
+This restores direct HTTPSConnection reuse after a complete response.
+It repairs the regression present in 0.46.0 through 0.51.0 and the
+read/write mode's invalid BufferedRWPair keyword argument.
+HTTPSConnection.close() remains a no-op; direct callers must explicitly
+close connection.sock when finished. If abandoning a response before
+its body has been consumed, close that socket rather than reusing it.
+Do not simply delegate HTTPSConnection.close() to http.client: it is
+also called internally before a Connection: close body is read.
+
+m2urllib2 still uses its separate RefCountingSSLConnection policy:
+finishing or closing its response file releases the TLS connection.
+
 ## HTTPS through proxies
 
 `ProxyHTTPSConnection` sends its own CONNECT request and keeps the
@@ -182,8 +203,8 @@ peer sending a byte before each timeout keeps the request alive.
 
 Failed CONNECTs, TLS handshakes and m2urllib2 requests close their
 socket before raising. `HTTPSConnection.close()` is still a no-op so a
-returned response stays readable; close the response, or
-`connection.sock`, to release a connection. m2urllib2 response objects
+returned response stays readable; direct callers must explicitly close
+`connection.sock`. m2urllib2 response objects
 now close their TLS connection when closed; previously
 `RefCountingSSLConnection.close()` did nothing and sockets stayed open
 until garbage collection.

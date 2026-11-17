@@ -658,18 +658,34 @@ class Connection:
     def makefile(
         self, mode: str = "rb", bufsize: int = -1
     ) -> Union[io.BufferedRWPair, io.BufferedReader, io.BufferedWriter]:
+        """Return a buffered binary file without transferring socket ownership.
+
+        Closing this file leaves the connection open. Explicitly closing the
+        connection still closes immediately, even with open file objects.
+        """
         if "b" not in mode:
             raise ValueError("makefile requires binary mode")
+        if (
+            set(mode) - set("rwb")
+            or any(mode.count(char) > 1 for char in "rwb")
+            or not ("r" in mode or "w" in mode)
+        ):
+            raise ValueError("Invalid mode: %s" % mode)
         if bufsize < 0:
             bufsize = io.DEFAULT_BUFFER_SIZE
+        if bufsize == 0:
+            raise ValueError("buffer size must be > 0")
+        raw_mode = (
+            "rwb" if "r" in mode and "w" in mode else "wb" if "w" in mode else "rb"
+        )
+        # SocketIO needs recv_into(), send() and _decref_socketios(), all
+        # provided here, but its annotation requires a socket.socket.
+        raw = socket.SocketIO(self, raw_mode)  # type: ignore[arg-type]
         if "w" in mode and "r" in mode:
-            return io.BufferedRWPair(self, self, buffer_size=bufsize)  # type: ignore[call-arg,arg-type]
+            return io.BufferedRWPair(raw, raw, bufsize)
         elif "w" in mode:
-            return io.BufferedWriter(self, buffer_size=bufsize)  # type: ignore[call-arg,arg-type]
-        elif "r" in mode:
-            return io.BufferedReader(self, buffer_size=bufsize)  # type: ignore[call-arg,arg-type]
-        else:
-            raise ValueError("Invalid mode: %s" % mode)
+            return io.BufferedWriter(raw, buffer_size=bufsize)
+        return io.BufferedReader(raw, buffer_size=bufsize)
 
     def getsockname(self) -> util.AddrType:
         """Return the socket's own address.

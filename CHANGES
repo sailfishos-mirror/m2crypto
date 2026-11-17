@@ -1,6 +1,11 @@
 Unreleased
 ----------
 
+- SSL.Connection.makefile() files no longer close the TLS connection
+  when closed, restoring HTTPS keep-alive requests broken in 0.46.0
+  through 0.51.0. Binary read/write mode works again too. Explicit
+  Connection.close() still closes immediately; the HTTPS adapter's
+  close() remains a no-op, so direct callers must close connection.sock.
 - SSL.Context.load_cert_chain() uses the supplied key filename again.
   Releases 0.46.0 through 0.51.0 instead loaded the key from the chain
   file, so separate key files failed and explicit key paths were ignored.

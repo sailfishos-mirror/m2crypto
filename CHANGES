@@ -1,6 +1,11 @@
 Unreleased
 ----------
 
+- SSL.Context.load_cert_chain() uses the supplied key filename again.
+  Releases 0.46.0 through 0.51.0 instead loaded the key from the chain
+  file, so separate key files failed and explicit key paths were ignored.
+  Correct the ENGINE proxy example to install in-memory objects through
+  the existing bindings.
 - DSA verification and parameter/public/private saves reject missing
   key components instead of crashing, including raw bindings and
   python -O. Signing raises DSAError for incomplete keys. EC operations

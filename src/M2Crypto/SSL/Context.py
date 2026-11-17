@@ -120,8 +120,7 @@ class Context(object):
                 os.fsdecode(keyfile) if isinstance(keyfile, bytes) else keyfile
             )
         m2.ssl_ctx_use_privkey(self.ctx, keyfile_str)
-        if not m2.ssl_ctx_check_privkey(self.ctx):
-            raise ValueError("public/private key mismatch")
+        m2.ssl_ctx_check_privkey(self.ctx)
 
     def load_cert_chain(
         self,
@@ -131,9 +130,9 @@ class Context(object):
     ) -> None:
         """Load certificate chain and private key into the context.
 
-        :param certchainfile: File object containing the PEM-encoded
+        :param certchainfile: Filename containing the PEM-encoded
                               certificate chain.
-        :param keyfile:       File object containing the PEM-encoded private
+        :param keyfile:       Filename containing the PEM-encoded private
                               key. Default value of None indicates that the
                               private key is to be found in 'certchainfile'.
         :param callback:      Callable object to be invoked if the private key
@@ -152,13 +151,10 @@ class Context(object):
             keyfile_str = certchainfile_str
         else:
             keyfile_str = (
-                os.fsdecode(certchainfile)
-                if isinstance(certchainfile, bytes)
-                else certchainfile
+                os.fsdecode(keyfile) if isinstance(keyfile, bytes) else keyfile
             )
         m2.ssl_ctx_use_privkey(self.ctx, keyfile_str)
-        if not m2.ssl_ctx_check_privkey(self.ctx):
-            raise ValueError("public/private key mismatch")
+        m2.ssl_ctx_check_privkey(self.ctx)
 
     def set_client_CA_list_from_file(self, cafile: Union[str, bytes]) -> None:
         """Load CA certs into the context. These CA certs are sent to the

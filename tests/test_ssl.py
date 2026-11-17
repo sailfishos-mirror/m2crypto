@@ -201,7 +201,9 @@ class HttpslibSSLClientTestCase(BaseSSLClientTestCase):
     def setUp(self):
         super(HttpslibSSLClientTestCase, self).setUp()
         self.ctx = SSL.Context()
-        self.ctx.load_cert_chain("tests/server.pem", keyfile="tests/server_key.pem")
+        self.ctx.load_cert_chain(
+            "tests/server_cert.pem", keyfile="tests/server_key.pem"
+        )
 
     def tearDown(self):
         self.ctx.close()

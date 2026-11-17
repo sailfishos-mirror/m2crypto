@@ -113,6 +113,19 @@ context. Use `try` and `finally` to release it exactly once. The pkey
 helper installs a synthetic subject certificate owned by this context;
 do not replace its fields with borrowed certificate pointers.
 
+## Certificate-chain key files
+
+Context.load_cert_chain(certchainfile, keyfile) honours the separate key
+filename. With no keyfile, it still reads the key from certchainfile.
+Both arguments are filenames, not file objects or X509/EVP objects.
+Missing, unreadable or mismatched explicit keys raise SSLError, even if
+the chain file contains a matching key. The incorrect path handling was
+introduced in 0.46.0 and is present through 0.51.0.
+
+To install an in-memory certificate or ENGINE/provider key, use
+m2.ssl_ctx_use_x509, m2.ssl_ctx_use_pkey_privkey and
+m2.ssl_ctx_check_privkey, as shown in the SSL howto.
+
 ## TLS names and session caches
 
 `Connection.set1_host()` requires a non-empty string. Rejected input

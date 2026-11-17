@@ -259,7 +259,10 @@ with Engine.Engine('dynamic') as e:
     ctx = SSL.Context('tls')
     ctx.load_verify_locations(capath='/etc/ssl/certs')
     ctx.set_verify(SSL.verify_peer, depth=9)
-    ctx.load_cert_chain(cert, pkey)
+    # load_cert_chain accepts filenames, not X509/EVP objects.
+    m2.ssl_ctx_use_x509(ctx.ctx, cert.x509)
+    m2.ssl_ctx_use_pkey_privkey(ctx.ctx, pkey.pkey)
+    m2.ssl_ctx_check_privkey(ctx.ctx)
 
     # Create a ProxyHTTPSConnection and use it to make a request
     # Ensure you do not call con.connect() manually if you use methods that trigger it (like request())
@@ -275,12 +278,6 @@ with Engine.Engine('dynamic') as e:
 
     res = con.getresponse()
     print(res.read())
-except EngineError as e:
-    print("Engine failure:", e)
-    raise
-except SSL.SSLError as e:
-    print("TLS failure:", e)
-    raise
 ```
 
 [059600270X]: https://meta.wikimedia.org/wiki/Special:BookSources/0321480910

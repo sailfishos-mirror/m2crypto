@@ -1,6 +1,12 @@
 Unreleased
 ----------
 
+- SSL contexts release passphrase callbacks on replacement/destruction
+  without hiding callback-owner cycles. Certificate and key loads pin
+  callback userdata across reentrant replacement and preserve its errors.
+- TLS handshakes and reads/writes preserve verification-callback
+  exceptions rather than replacing them with SSLError, and repeat
+  callback requests decline while an exception is pending.
 - BIGNUM constructors propagate TypeError and native failures without
   SystemError or deferred exceptions. All four constructors return
   owned BIGNUMs; hex and decimal conversion results were not freed

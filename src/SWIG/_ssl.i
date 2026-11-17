@@ -19,6 +19,9 @@
 #include <openssl/x509v3.h>
 #include <openssl/err.h>
 #include <assert.h>
+
+static int m2_ssl_passphrase_index = -1;
+
 #ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
@@ -270,6 +273,12 @@ extern int ssl_write(SSL *ssl, PyObject *blob, double timeout = -1);
 %constant int SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER = SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER;
 %constant int SSL_MODE_AUTO_RETRY           = SSL_MODE_AUTO_RETRY;
 
+%exception ssl_ctx_passphrase_callback {
+    $action
+    if (PyErr_Occurred())
+        SWIG_fail;
+}
+
 %ignore ssl_handle_error;
 %ignore ssl_sleep_with_timeout;
 %warnfilter(454) _ssl_err;
@@ -300,9 +309,25 @@ int ssl_ctx_set_tls1(SSL_CTX *ctx) {
 }
 
 void ssl_ctx_passphrase_callback(SSL_CTX *ctx, PyObject *pyfunc) {
+    PyObject *old;
+    if (m2_ssl_passphrase_index < 0)
+        m2_ssl_passphrase_index = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, m2_verify_data_free);
+    if (m2_ssl_passphrase_index < 0) {
+        ERR_clear_error();
+        PyErr_NoMemory();
+        return;
+    }
+    old = SSL_CTX_get_ex_data(ctx, m2_ssl_passphrase_index);
+    Py_INCREF(pyfunc);
+    if (!SSL_CTX_set_ex_data(ctx, m2_ssl_passphrase_index, pyfunc)) {
+        Py_DECREF(pyfunc);
+        ERR_clear_error();
+        PyErr_NoMemory();
+        return;
+    }
     SSL_CTX_set_default_passwd_cb(ctx, passphrase_callback);
     SSL_CTX_set_default_passwd_cb_userdata(ctx, (void *)pyfunc);
-    Py_INCREF(pyfunc);
+    Py_XDECREF(old);
 }
 
 int ssl_ctx_use_x509(SSL_CTX *ctx, X509 *x) {
@@ -318,8 +343,19 @@ int ssl_ctx_use_x509(SSL_CTX *ctx, X509 *x) {
 
 int ssl_ctx_use_cert(SSL_CTX *ctx, char *file) {
     int i;
+    PyObject *callback = m2_ssl_passphrase_index < 0 ? NULL :
+        SSL_CTX_get_ex_data(ctx, m2_ssl_passphrase_index);
 
-    if (!(i = SSL_CTX_use_certificate_file(ctx, file, SSL_FILETYPE_PEM))) {
+    /* Legacy encrypted CERTIFICATE blocks can invoke the same callback. */
+    Py_XINCREF(callback);
+    i = SSL_CTX_use_certificate_file(ctx, file, SSL_FILETYPE_PEM);
+    Py_XDECREF(callback);
+    if (PyErr_Occurred()) {
+        m2_raise_from_callback(_ssl_err,
+            "cannot load certificate: passphrase callback failed");
+        return -1;
+    }
+    if (!i) {
         m2_PyErr_Msg(_ssl_err);
         return -1;
     }
@@ -328,8 +364,13 @@ int ssl_ctx_use_cert(SSL_CTX *ctx, char *file) {
 
 int ssl_ctx_use_cert_chain(SSL_CTX *ctx, char *file) {
     int i;
+    PyObject *callback = m2_ssl_passphrase_index < 0 ? NULL :
+        SSL_CTX_get_ex_data(ctx, m2_ssl_passphrase_index);
 
+    /* OpenSSL can retry with the original userdata after a callback replaces it. */
+    Py_XINCREF(callback);
     i = SSL_CTX_use_certificate_chain_file(ctx, file);
+    Py_XDECREF(callback);
     if (PyErr_Occurred()) {
         /* The context's passphrase callback failed. */
         m2_raise_from_callback(_ssl_err,
@@ -346,8 +387,13 @@ int ssl_ctx_use_cert_chain(SSL_CTX *ctx, char *file) {
 
 int ssl_ctx_use_privkey(SSL_CTX *ctx, char *file) {
     int i;
+    PyObject *callback = m2_ssl_passphrase_index < 0 ? NULL :
+        SSL_CTX_get_ex_data(ctx, m2_ssl_passphrase_index);
 
+    /* Keep snapshotted userdata alive even if the callback replaces itself. */
+    Py_XINCREF(callback);
     i = SSL_CTX_use_PrivateKey_file(ctx, file, SSL_FILETYPE_PEM);
+    Py_XDECREF(callback);
     if (PyErr_Occurred()) {
         /* The context's passphrase callback failed. */
         m2_raise_from_callback(_ssl_err,
@@ -789,6 +835,10 @@ PyObject *ssl_accept(SSL *ssl, double timeout) {
         ssl_err = SSL_get_error(ssl, r);
         Py_END_ALLOW_THREADS
 
+        if (PyErr_Occurred()) {
+            ERR_clear_error();
+            return NULL;
+        }
         switch (ssl_err) {
             case SSL_ERROR_NONE:
                 // Handshake successful
@@ -868,7 +918,10 @@ PyObject *ssl_connect(SSL *ssl, double timeout) {
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
 
-
+    if (PyErr_Occurred()) {
+        ERR_clear_error();
+        return NULL;
+    }
     switch (ssl_err) {
         case SSL_ERROR_NONE:
             obj = PyLong_FromLong((long)1);
@@ -941,6 +994,10 @@ PyObject *ssl_read(SSL *ssl, int num, double timeout) {
         ssl_err = SSL_get_error(ssl, r);
         Py_END_ALLOW_THREADS
 
+        if (PyErr_Occurred()) {
+            ERR_clear_error();
+            goto cleanup;
+        }
         if (r > 0) {
             break;
         } else {
@@ -1045,6 +1102,11 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
 
+    if (PyErr_Occurred()) {
+        ERR_clear_error();
+        PyMem_Free(buf);
+        return NULL;
+    }
     if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
         goto again;
 
@@ -1134,7 +1196,11 @@ int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
 
-
+    if (PyErr_Occurred()) {
+        ERR_clear_error();
+        m2_PyBuffer_Release(blob, &buf);
+        return -1;
+    }
     switch (ssl_err) {
         case SSL_ERROR_NONE:
         case SSL_ERROR_ZERO_RETURN:
@@ -1195,6 +1261,11 @@ int ssl_write_nbio(SSL *ssl, PyObject *blob) {
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
 
+    if (PyErr_Occurred()) {
+        ERR_clear_error();
+        m2_PyBuffer_Release(blob, &buf);
+        return -1;
+    }
     if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
         goto again;
 
@@ -1301,6 +1372,7 @@ X509_CRL *sk_x509_crl_value(STACK_OF(X509_CRL) *stack, int idx) {
     return sk_X509_CRL_value(stack, idx);
 }
 %}
+%exception ssl_ctx_passphrase_callback;
 %threadallow i2d_ssl_session;
 %inline %{
 void i2d_ssl_session(BIO *bio, SSL_SESSION *sess) {

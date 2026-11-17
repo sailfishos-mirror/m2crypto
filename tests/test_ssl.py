@@ -890,8 +890,9 @@ class MiscSSLClientTestCase(BaseSSLClientTestCase):
                 self.verify_cb_exception,
             )
             s = SSL.Connection(ctx)
-            with self.assertRaises(SSL.SSLError):
+            with self.assertRaises(AssertionError) as cm:
                 s.connect(self.srv_addr)
+            self.assertIn("We should fail verification", str(cm.exception))
             s.close()
         finally:
             self.stop_server(pid)
@@ -915,7 +916,7 @@ class MiscSSLClientTestCase(BaseSSLClientTestCase):
                 lambda _: "",
             )
             s = SSL.Connection(ctx)
-            with self.assertRaises(SSL.SSLError):
+            with self.assertRaises(TypeError):
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", DeprecationWarning)
                     s.connect(self.srv_addr)
@@ -1250,6 +1251,8 @@ class MiscSSLClientTestCase(BaseSSLClientTestCase):
     def test_ssl_connection_no_free(self):
         pid = self.start_server(self.args)
         orig_m2_ssl_free = SSL.Connection.m2_ssl_free
+        external_ssl = None
+        s = None
 
         def _m2_ssl_free(ssl):
             _m2_ssl_free.called = True
@@ -1260,15 +1263,25 @@ class MiscSSLClientTestCase(BaseSSLClientTestCase):
             s = SSL.Connection(ctx)
             s.m2_ssl_free = _m2_ssl_free
             s.set_ssl_close_flag(m2.bio_close)
+            external_ssl = s.ssl
             s.connect(self.srv_addr)
             data = self.http_get(s)
             s.close()
             self.assertFalse(hasattr(_m2_ssl_free, "called"))
-            # keep fingers crossed that SSL.Connection.__del__ is called
-            # by the python interpreter
-            del s
+            s = None
+            self.assertFalse(hasattr(_m2_ssl_free, "called"))
         finally:
-            self.stop_server(pid)
+            try:
+                if s is not None:
+                    s.close()
+            finally:
+                try:
+                    # bio_close opts out of Connection ownership. The
+                    # test is the external owner of this SSL reference.
+                    if external_ssl is not None:
+                        orig_m2_ssl_free(external_ssl)
+                finally:
+                    self.stop_server(pid)
         self.assertIn(self.test_output, data)
         self.assertFalse(hasattr(_m2_ssl_free, "called"))
 
@@ -1317,6 +1330,11 @@ class Urllib2SSLClientTestCase(BaseSSLClientTestCase):
             self.stop_server(pid)
 
     def test_z_urllib2_opener(self):
+        from urllib import request as urllib_request
+
+        # install_opener changes stdlib global state; do not retain this
+        # test's SSL context until interpreter teardown.
+        self.addCleanup(urllib_request.install_opener, urllib_request._opener)
         pid = self.start_server(self.args)
         try:
             ctx = SSL.Context()

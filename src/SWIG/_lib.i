@@ -376,6 +376,9 @@ static int m2_call_verify(PyObject *callback, int ok, X509_STORE_CTX *ctx,
     PyObject *result = NULL, *store = NULL, *cert = NULL, *context = NULL;
     PyObject *self = NULL;
     int new_style = 1, ret = 0;
+    /* OpenSSL can invoke another callback before returning the failure. */
+    if (PyErr_Occurred())
+        return 0;
     if (callback == NULL)
         return 0;
     if (allow_old_style) {

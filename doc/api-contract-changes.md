@@ -57,6 +57,15 @@ optimisation. HTTPSConnection, HTTPSHandler and SSL_Transport reject
 an incompatible ssl_context with TypeError rather than AssertionError,
 so the same constructor checks run in the optimised test suite.
 
+## Verification callback exceptions
+
+X509 store verification and TLS accept/connect/read/write operations
+propagate a raised verification-callback exception unchanged. Invalid
+callback return types raise TypeError; integers other than 0 or 1 raise
+ValueError. OpenSSL errors produced by the rejected operation are
+cleared. Previously TLS could replace these errors with SSLError.
+Subsequent callback requests decline while the exception is pending.
+
 ## Passphrase callbacks
 
 When a passphrase callback raises an `Exception` while a PEM private
@@ -78,6 +87,12 @@ exception was discarded. `KeyboardInterrupt`, `SystemExit` and other
 OpenSSL 3 can ask for a passphrase again after the callback failed.
 M2Crypto declines those requests without calling the callback, so an
 interactive callback no longer prompts a second time after Ctrl-C or EOF.
+
+SSL.Context keeps passphrase callbacks in GC-visible Python ownership. The
+native context releases its callback reference on replacement or destruction,
+so a callback that retains its Context can be collected rather than creating
+a hidden native reference cycle. Raw setter callbacks remain retained until
+replacement or final native-context destruction.
 
 ## EC key constructors
 

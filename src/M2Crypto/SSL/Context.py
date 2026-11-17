@@ -6,7 +6,7 @@ import os
 from M2Crypto import BIO, Err, RSA, X509, m2, types as C, util  # noqa
 from M2Crypto.SSL import cb  # noqa
 from M2Crypto.SSL.Session import Session  # noqa
-from weakref import WeakValueDictionary
+from weakref import WeakValueDictionary, ref
 from typing import cast, Any, Callable, Optional, Union  # noqa
 
 __all__ = ["ctxmap", "Context", "map"]
@@ -39,6 +39,21 @@ def ctxmap() -> _ctxmap:
 map = ctxmap
 
 
+class _PassphraseCallback(object):
+    """Keep the native callback from hiding a cycle through its Context."""
+
+    def __init__(self, owner: "Context") -> None:
+        self._owner = ref(owner)
+
+    def __call__(self, *args: Any) -> Any:
+        owner = self._owner()
+        if owner is None:
+            raise RuntimeError(
+                "passphrase callback's SSL context is no longer available"
+            )
+        return owner._passphrase_callback(*args)
+
+
 class Context(object):
     """'Context' for SSL connections."""
 
@@ -65,6 +80,8 @@ class Context(object):
             else:
                 raise ValueError("no such protocol '%s'" % protocol)
         self.ctx = m2.ssl_ctx_new(proto())
+        self._passphrase_callback: Callable = util.passphrase_callback
+        self._passphrase_callback_proxy = _PassphraseCallback(self)
         if protocol == "tlsv1" and not m2.ssl_ctx_set_tls1(self.ctx):
             raise ValueError("TLS 1.0 is not supported by this OpenSSL")
         self.allow_unknown_ca: Union[int, bool] = 0
@@ -92,6 +109,17 @@ class Context(object):
     def close(self) -> None:
         del ctxmap()[id(self.ctx)]
 
+    def _set_passphrase_callback(self, callback: Callable) -> None:
+        if not callable(callback):
+            raise TypeError("expected PyCallable")
+        previous = self._passphrase_callback
+        self._passphrase_callback = callback
+        try:
+            m2.ssl_ctx_passphrase_callback(self.ctx, self._passphrase_callback_proxy)
+        except BaseException:
+            self._passphrase_callback = previous
+            raise
+
     def load_cert(
         self,
         certfile: Union[str, bytes],
@@ -108,7 +136,7 @@ class Context(object):
                          passphrase-protected. Default callback provides a
                          simple terminal-style input for the passphrase.
         """
-        m2.ssl_ctx_passphrase_callback(self.ctx, callback)
+        self._set_passphrase_callback(callback)
         certfile_str = (
             os.fsdecode(certfile) if isinstance(certfile, bytes) else certfile
         )
@@ -140,7 +168,7 @@ class Context(object):
                               provides a simple terminal-style input for the
                               passphrase.
         """
-        m2.ssl_ctx_passphrase_callback(self.ctx, callback)
+        self._set_passphrase_callback(callback)
         certchainfile_str = (
             os.fsdecode(certchainfile)
             if isinstance(certchainfile, bytes)

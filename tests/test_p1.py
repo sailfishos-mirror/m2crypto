@@ -9,6 +9,7 @@ import ssl
 import threading
 import gc
 import weakref
+import time
 
 from M2Crypto import BIO, DH, EC, EVP, SSL, X509, ftpslib, httpslib, m2, m2urllib2
 from tests import loopback, unittest
@@ -495,21 +496,94 @@ class CallbackIsolationTests(unittest.TestCase):
             store.set_verify_cb(lambda ok, context: invalid)
             verification = X509.X509_Store_Context()
             verification.init(store, X509.load_cert("tests/x509.pem"))
-            try:
-                self.assertEqual(verification.verify_cert(), 0)
-            except (X509.X509Error, SystemError, TypeError, ValueError):
-                pass
+            error = (
+                TypeError if invalid is None or isinstance(invalid, str) else ValueError
+            )
+            with self.assertRaises(error):
+                verification.verify_cert()
 
             ctx = SSL.Context()
             ctx.set_verify(SSL.verify_peer, 9, lambda ok, context: invalid)
             try:
-                try:
-                    connected = self._handshake(ctx)
-                except (SSL.SSLError, SystemError, TypeError, ValueError):
-                    connected = False
-                self.assertFalse(connected, "invalid callback return accepted")
+                with self.assertRaises(error):
+                    self._handshake(ctx)
             finally:
                 ctx.close()
+
+    def test_callback_exceptions_keep_identity(self):
+        for operation in ("connect", "read", "read_nbio", "write", "write_nbio"):
+            ctx = SSL.Context()
+            original = KeyError("verification callback failed")
+            calls = []
+
+            def callback(ok, context):
+                calls.append(ok)
+                raise original
+
+            store = X509.X509_Store()
+            store.set_verify_cb(callback)
+            verification = X509.X509_Store_Context()
+            verification.init(store, X509.load_cert("tests/x509.pem"))
+            with self.assertRaises(KeyError) as cm:
+                verification.verify_cert()
+            self.assertIs(cm.exception, original)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(m2.err_peek_error(), 0)
+            calls[:] = []
+            ctx.set_verify(SSL.verify_peer, 9, callback)
+            try:
+                with self.subTest(operation=operation):
+                    with self.assertRaises(KeyError) as cm:
+                        self._handshake(ctx, operation)
+                    self.assertIs(cm.exception, original)
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual(m2.err_peek_error(), 0)
+            finally:
+                ctx.close()
+
+    def test_server_callback_exception_keeps_identity(self):
+        server_sock, client_sock = socket.socketpair()
+        server_sock.settimeout(3)
+        client_sock.settimeout(3)
+        client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client_ctx.check_hostname = False
+        client_ctx.verify_mode = ssl.CERT_NONE
+        client_ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
+        client_ctx.load_cert_chain("tests/server.pem")
+        ctx = SSL.Context()
+        ctx.load_cert_chain("tests/server.pem")
+        original = KeyError("server verification callback failed")
+        calls = []
+
+        def callback(ok, context):
+            calls.append(ok)
+            raise original
+
+        ctx.set_verify(SSL.verify_peer | SSL.verify_fail_if_no_peer_cert, 9, callback)
+
+        def client():
+            try:
+                with client_ctx.wrap_socket(client_sock, server_hostname="localhost"):
+                    pass
+            except (ssl.SSLError, OSError):
+                client_sock.close()
+
+        thread = threading.Thread(target=client, daemon=True)
+        thread.start()
+        conn = SSL.Connection(ctx, server_sock)
+        try:
+            conn.setup_ssl()
+            conn.set_accept_state()
+            with self.assertRaises(KeyError) as cm:
+                conn.accept_ssl()
+            self.assertIs(cm.exception, original)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(m2.err_peek_error(), 0)
+        finally:
+            conn.close()
+            ctx.close()
+            thread.join(4)
+            self.assertFalse(thread.is_alive())
 
     def test_tls_context_isolation(self):
         strict, permissive = SSL.Context(), SSL.Context()
@@ -522,7 +596,7 @@ class CallbackIsolationTests(unittest.TestCase):
         self.assertTrue(self._handshake(permissive))
         self.assertTrue(allow.called)
 
-    def _handshake(self, ctx):
+    def _handshake(self, ctx, operation="connect"):
         server_sock, client_sock = socket.socketpair()
         server_sock.settimeout(3)
         client_sock.settimeout(3)
@@ -544,7 +618,21 @@ class CallbackIsolationTests(unittest.TestCase):
             conn.setup_ssl()
             conn.set_connect_state()
             try:
-                return conn.connect_ssl() == 1
+                if operation == "connect":
+                    return conn.connect_ssl() == 1
+                calls = {
+                    "read": lambda: conn.read(64),
+                    "read_nbio": lambda: m2.ssl_read_nbio(conn.ssl, 64),
+                    "write": lambda: conn.write(b"probe"),
+                    "write_nbio": lambda: m2.ssl_write_nbio(conn.ssl, b"probe"),
+                }
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    result = calls[operation]()
+                    if result is not None and result != -1:
+                        return True
+                    time.sleep(0.01)
+                self.fail("implicit TLS handshake did not finish")
             except SSL.SSLError:
                 return False
         finally:

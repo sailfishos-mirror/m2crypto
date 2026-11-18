@@ -148,7 +148,7 @@ PyObject *dh_compute_key(DH *dh, PyObject *pubkey) {
         m2_PyBuffer_Release(pubkey, &pkbuf);
         return NULL;
     }
-    if ((klen = DH_compute_key((unsigned char *)key, pk, dh)) == -1) {
+    if ((klen = DH_compute_key((unsigned char *)key, pk, dh)) <= 0) {
         BN_free(pk);
         PyMem_Free(key);
         m2_PyErr_Msg(_dh_err);

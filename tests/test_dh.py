@@ -4,13 +4,14 @@
 
 Copyright (c) 2000 Ng Pheng Siong. All rights reserved."""
 
+import ctypes
 import os
 import subprocess
 import sys
 import time
 import threading
 
-from M2Crypto import DH, BIO, Rand, SSL, m2
+from M2Crypto import DH, BIO, Rand, SSL, _m2crypto, m2
 from tests import unittest
 
 
@@ -65,6 +66,124 @@ class DHTestCase(unittest.TestCase):
         with self.assertRaises((DH.DHError, SystemError)):
             dh.compute_key(peer)
         peer.append(0)
+
+    def test_compute_key_native_failure(self):
+        """Exercise the C result guard even when validation succeeds."""
+        pointer = ctypes.c_void_p
+        compute_type = ctypes.CFUNCTYPE(ctypes.c_int, pointer, pointer, pointer)
+        # Resolve through the extension so these are its OpenSSL symbols,
+        # not a possibly different libcrypto found on the system.
+        try:
+            lib = ctypes.CDLL(_m2crypto.__file__)
+            signatures = (
+                ("DH_get_default_method", pointer, []),
+                ("DH_meth_dup", pointer, [pointer]),
+                ("DH_meth_free", None, [pointer]),
+                ("DH_meth_get_compute_key", pointer, [pointer]),
+                ("DH_meth_set_compute_key", ctypes.c_int, [pointer, pointer]),
+                ("DH_set_method", ctypes.c_int, [pointer, pointer]),
+                ("BN_mpi2bn", pointer, [ctypes.c_char_p, ctypes.c_int, pointer]),
+            )
+            for name, result, arguments in signatures:
+                function = getattr(lib, name)
+                function.restype = result
+                function.argtypes = arguments
+        except (OSError, AttributeError) as error:
+            self.skipTest("OpenSSL DH_METHOD symbols unavailable: {}".format(error))
+
+        a = DH.load_params("tests/dhparams.pem")
+        b = DH.set_params(a.p, a.g)
+        b.gen_key()
+        original = lib.DH_get_default_method()
+        original_compute = lib.DH_meth_get_compute_key(original)
+        method = lib.DH_meth_dup(original)
+        self.assertTrue(method)
+        calls = []
+        parser_results = []
+
+        @compute_type
+        def fail_compute(output, peer, dh):
+            calls.append(dh)
+            if queue_error:
+                # Queue a real native error without setting a Python exception.
+                parser_results.append(lib.BN_mpi2bn(b"\x00", 1, None))
+            return native_result
+
+        try:
+            self.assertEqual(
+                lib.DH_meth_set_compute_key(method, ctypes.cast(fail_compute, pointer)),
+                1,
+            )
+            # Install before key generation: DH_set_method frees cached
+            # Montgomery state without resetting its pointer on OpenSSL 3.
+            self.assertEqual(lib.DH_set_method(int(a.dh), method), 1)
+            a.gen_key()
+            expected = b.compute_key(a.pub)
+            self.assertTrue(expected)
+            for native_result in (0, -1):
+                for queue_error in (False, True):
+                    for raw in (False, True):
+                        with self.subTest(
+                            result=native_result, queued=queue_error, raw=raw
+                        ):
+                            m2.err_clear_error()  # Isolate cases if an earlier one failed.
+                            calls.clear()
+                            parser_results.clear()
+                            for count in range(1, 5):
+                                peer = bytearray(b.pub)
+                                with self.assertRaises(DH.DHError) as raised:
+                                    if raw:
+                                        m2.dh_compute_key(a.dh, peer)
+                                    else:
+                                        a.compute_key(peer)
+                                self.assertEqual(len(calls), count)
+                                if queue_error:
+                                    self.assertIn(
+                                        "invalid length", str(raised.exception)
+                                    )
+                                    self.assertEqual(parser_results, [None] * count)
+                                else:
+                                    self.assertIn(
+                                        "dh_compute_key", str(raised.exception)
+                                    )
+                                self.assertEqual(m2.err_peek_error(), 0)
+                                peer.append(0)  # No native buffer export may remain.
+                                with BIO.MemoryBuffer(b"healthy") as bio:
+                                    self.assertEqual(bio.read(), b"healthy")
+            self.assertEqual(lib.DH_meth_set_compute_key(method, original_compute), 1)
+            self.assertEqual(a.compute_key(b.pub), expected)
+            self.assertEqual(m2.err_peek_error(), 0)
+        finally:
+            # A DH_METHOD must outlive every DH object that uses it.
+            a._pyfree = 0
+            m2.dh_free(a.dh)
+            lib.DH_meth_free(method)
+
+    def test_compute_key_missing_private_key(self):
+        a = DH.load_params("tests/dhparams.pem")
+        b = DH.set_params(a.p, a.g)
+        b.gen_key()
+        for _ in range(4):
+            peer = bytearray(b.pub)
+            with self.assertRaises(DH.DHError):
+                a.compute_key(peer)
+            self.assertEqual(m2.err_peek_error(), 0)
+            peer.append(0)
+        a.gen_key()
+        secret = a.compute_key(b.pub)
+        self.assertTrue(secret)
+        self.assertEqual(secret, b.compute_key(a.pub))
+
+    def test_small_modulus(self):
+        raw = (2**128 - 159).to_bytes(17, "big")
+        dh = DH.set_params(len(raw).to_bytes(4, "big") + raw, b"\x00\x00\x00\x01\x02")
+        with self.assertRaises(DH.DHError):
+            dh.gen_key()
+        self.assertEqual(m2.err_peek_error(), 0)
+        for _ in range(4):
+            with self.assertRaises(DH.DHError):
+                dh.compute_key(b"\x00\x00\x00\x01\x02")
+            self.assertEqual(m2.err_peek_error(), 0)
 
     def test_check_params_releases_gil(self):
         """Run the GIL probe in an isolated, uninstrumented interpreter."""

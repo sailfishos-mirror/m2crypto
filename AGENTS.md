@@ -92,6 +92,9 @@ The suite must also pass on Python 3.6 (openSUSE Leap CI): no
 `socket.create_server`, `ThreadingHTTPServer` or other 3.7+ APIs in tests.
 Information on test certificates is in `tests/README`.
 
+*   Install test DH_METHODs before key generation. On OpenSSL 3,
+    DH_set_method frees cached Montgomery state without resetting its
+    pointer; keep each method alive until its DH object has been freed.
 *   Network tests should use `tests/loopback.py` (stdlib TLS servers and a
     CONNECT proxy on 127.0.0.1). Mocked `HTTPConnection.connect` tests in
     `test_ssl.py` do not show that proxying works.
@@ -115,6 +118,10 @@ Information on test certificates is in `tests/README`.
 
 # Security review workflow
 
+*   The Anthropic batch has 58 top-level reports and 24 nested ordinary-bug
+    reports. Use the 82-entry ticket plan and receipts for a full audit;
+    inventory.json alone covers only 58. A shared repair needs a parsed
+    `Fixes:` trailer for each issue, not just a tracker closure comment.
 *   A branch created from `codefloe-EMBARGOED/master` can inherit master as
     its upstream, and an unqualified `git push` then targets it. Push review
     branches with explicit `refs/heads/source:refs/heads/target` refspecs

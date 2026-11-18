@@ -204,7 +204,9 @@ Unreleased
   subgroup validity and infinity, and raises on non-positive derivation.
 
 - DH.compute_key() validates parameters and peer range/subgroup membership.
-  Groups without an explicit subgroup order must use a safe prime.
+  Groups without an explicit subgroup order must use a safe prime. Failed
+  native derivations raise DHError, including zero returns, rather than
+  returning an empty secret and leaving OpenSSL errors queued.
 
 - DH.check_params() now returns OpenSSL validation flags and raises on
   check failure rather than reporting invalid groups as valid.

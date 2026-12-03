@@ -10,8 +10,9 @@ Author: Heikki Toivonen
 
 import logging
 import sys
+import warnings
 
-from M2Crypto import BIO, Rand, m2
+from M2Crypto import BIO, Rand, m2, util
 from tests import unittest
 
 log = logging.getLogger("test_bio")
@@ -68,10 +69,11 @@ def get_ciphers():
                 cf = BIO.CipherStream(mem)
                 # Use dummy key/iv. We only want to know if the cipher
                 # can be initialized.
+                cipher = getattr(m2, cipher_name)()
                 cf.set_cipher(
                     cipher_name,
-                    b"12345678901234567890123456789012",
-                    b"1234567890123456",
+                    b"12345678901234567890123456789012"[: m2.cipher_key_length(cipher)],
+                    b"1234567890123456"[: m2.cipher_iv_length(cipher)],
                     1,
                 )
                 available_ciphers.append(cipher_name)
@@ -84,8 +86,14 @@ def get_ciphers():
 class CipherStreamTestCase(unittest.TestCase):
     def try_algo(self, algo):
         data = b"123456789012345678901234"
+        # Exactly the lengths the cipher uses; longer input is truncated
+        # with a KeyTruncationWarning (see test_truncation_warning).
+        cipher = getattr(m2, algo, None)
         my_key = 3 * 15 * b"key"
         my_IV = 3 * 16 * b"IV"
+        if cipher is not None:
+            my_key = my_key[: m2.cipher_key_length(cipher())]
+            my_IV = my_IV[: m2.cipher_iv_length(cipher())]
         # Encrypt.
         mem = BIO.MemoryBuffer()
         cf = BIO.CipherStream(mem)
@@ -119,6 +127,38 @@ class CipherStreamTestCase(unittest.TestCase):
         for algo in ciphs:
             with self.subTest(algo=algo):
                 self.try_algo(algo)
+
+    def test_truncation_warning(self):
+        key, iv = 32 * b"k", 32 * b"i"
+        outputs = []
+        for given_key, given_iv, warns in (
+            (key[:16], iv[:16], 0),
+            (key, iv[:16], 1),
+            (key[:16], iv, 1),
+            (key, iv, 2),
+        ):
+            mem = BIO.MemoryBuffer()
+            cf = BIO.CipherStream(mem)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                cf.set_cipher("aes_128_cbc", given_key, given_iv, 1)
+            self.assertEqual(
+                [w.category for w in caught], [util.KeyTruncationWarning] * warns
+            )
+            cf.write(b"x" * 20)
+            cf.flush()
+            cf.close()
+            outputs.append(mem.read())
+        # Compatibility: the extra bytes are ignored, as before.
+        self.assertEqual(len(set(outputs)), 1)
+        # Invalid input raises without a warning first.
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with self.assertRaises(BIO.BIOError):
+                BIO.CipherStream(BIO.MemoryBuffer()).set_cipher(
+                    "aes_128_cbc", key[:5], iv, 1
+                )
+        self.assertEqual(caught, [])
 
     def test_flush_reports_failed_final(self):
         key, iv = 16 * b"k", 16 * b"i"

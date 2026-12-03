@@ -370,6 +370,25 @@ directory where other users can create files, such as `/tmp`, because
 a planted symbolic link would redirect the key. Public-key savers are
 not affected and create files with the usual umask-based mode.
 
+## Cipher key and IV lengths
+
+`EVP.Cipher` and `BIO.CipherStream.set_cipher()` reject a key or IV
+shorter than the cipher needs, as before. A longer key or IV is still
+accepted and only its first bytes are used (AES-128 uses 16 bytes of a
+32-byte key; ECB ignores any IV), because rejecting it would break
+existing callers. Such input now emits `EVP.KeyTruncationWarning`, a
+`UserWarning` subclass, after the cipher has been initialised. Keys
+derived with `key_as_bytes` always have the right length and do not
+warn; neither does input that is rejected anyway, such as a GCM IV
+that is not 12 bytes.
+
+A truncated key usually means the wrong cipher or a key derived for a
+different one. Pass exactly `m2.cipher_key_length(cipher)` key bytes and
+`m2.cipher_iv_length(cipher)` IV bytes, or turn the warning into an
+error with `warnings.simplefilter("error", EVP.KeyTruncationWarning)`.
+The raw `m2.cipher_init()` and `m2.bio_set_cipher()` bindings do not
+warn.
+
 ## Untrusted text
 
 Certificate diagnostic printers escape undecodable bytes and handle

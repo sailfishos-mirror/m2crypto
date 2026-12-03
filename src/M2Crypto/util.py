@@ -17,9 +17,11 @@ import struct
 import sys
 import struct
 import unittest
+import warnings
 
 from M2Crypto import m2
 from typing import (
+    Any,
     Callable,
     Optional,
     TextIO,
@@ -34,6 +36,32 @@ AddrType = Union[Tuple[str, int], str]
 ModeStr = str
 
 log = logging.getLogger("util")
+
+
+class KeyTruncationWarning(UserWarning):
+    """A cipher key or IV is longer than the cipher uses.
+
+    OpenSSL reads only the cipher's key and IV lengths from the buffers,
+    so the extra bytes are ignored. This is kept for compatibility, but
+    it usually means the wrong cipher or a wrongly derived key.
+    """
+
+
+def warn_if_truncated(
+    cipher: Any, key: Optional[bytes], iv: Optional[bytes], stacklevel: int = 3
+) -> None:
+    """Warn if key or iv is longer than the bytes cipher will use."""
+    for what, value, used in (
+        ("key", key, m2.cipher_key_length(cipher)),
+        ("IV", iv, m2.cipher_iv_length(cipher)),
+    ):
+        if value is not None and len(value) > used:
+            warnings.warn(
+                "%s is %d bytes but the cipher uses only the first %d; "
+                "the rest is ignored" % (what, len(value), used),
+                KeyTruncationWarning,
+                stacklevel=stacklevel,
+            )
 
 
 class UtilError(Exception):

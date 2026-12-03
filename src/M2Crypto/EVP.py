@@ -113,7 +113,16 @@ def hmac(key: bytes, data: bytes, algo: str = "sha256") -> bytes:
     return m2.hmac(key, data, md())
 
 
+KeyTruncationWarning = util.KeyTruncationWarning
+
+
 class Cipher(object):
+    """Symmetric cipher context.
+
+    A key or IV shorter than the cipher needs raises EVPError. A longer
+    one is accepted for compatibility, but only its first bytes are used
+    and KeyTruncationWarning is emitted.
+    """
 
     @staticmethod
     def m2_cipher_ctx_free(ctx: C.EVP_CIPHER_CTX) -> None:
@@ -135,6 +144,7 @@ class Cipher(object):
         if cipher is None:
             raise ValueError("unknown cipher", alg)
         self.cipher = cipher()
+        given_key = None if key_as_bytes else key
         if key_as_bytes:
             kmd = getattr(m2, d, None)
             if kmd is None:
@@ -142,8 +152,11 @@ class Cipher(object):
             key = m2.bytes_to_key(self.cipher, kmd(), key, salt, iv, i)
         self.ctx = m2.cipher_ctx_new()
         m2.cipher_init(self.ctx, self.cipher, key, iv, op)
+        # After init, so that invalid input raises without a warning first.
+        # A derived key always has the cipher's length.
+        util.warn_if_truncated(self.cipher, given_key, iv)
         self.set_padding(padding)
-        del key
+        del key, given_key
 
     def __del__(self) -> None:
         if getattr(self, "ctx", None):

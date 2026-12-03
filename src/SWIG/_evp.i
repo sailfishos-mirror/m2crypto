@@ -576,6 +576,15 @@ PyObject *bytes_to_key(const EVP_CIPHER *cipher, EVP_MD *md,
     return ret;
 }
 
+/* Lengths EVP_CipherInit() reads from the key and IV buffers. */
+int cipher_key_length(const EVP_CIPHER *cipher) {
+    return EVP_CIPHER_key_length(cipher);
+}
+
+int cipher_iv_length(const EVP_CIPHER *cipher) {
+    return EVP_CIPHER_iv_length(cipher);
+}
+
 PyObject *cipher_init(EVP_CIPHER_CTX *ctx, const EVP_CIPHER *cipher,
                         PyObject *key, PyObject *iv, int mode) {
     Py_buffer kbuf, ibuf;

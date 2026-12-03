@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import traceback
+import warnings
 
 try:
     import resource
@@ -866,11 +867,14 @@ class CipherTestCase(unittest.TestCase):
         enc = 1
         dec = 0
         otxt = b"against stupidity the gods themselves contend in vain"
+        # An IV of exactly the cipher's length (none for ECB).
+        cipher = getattr(m2, algo, None)
+        iv = b"1234567812345678"[: m2.cipher_iv_length(cipher()) if cipher else None]
 
         k = EVP.Cipher(
             algo,
             b"goethe",
-            b"1234567812345678",
+            iv,
             enc,
             1,
             "sha256",
@@ -886,7 +890,7 @@ class CipherTestCase(unittest.TestCase):
         j = EVP.Cipher(
             algo,
             b"goethe",
-            b"1234567812345678",
+            iv,
             dec,
             1,
             "sha256",
@@ -1103,7 +1107,10 @@ class CipherTestCase(unittest.TestCase):
             cbuf.close()
             return plaintext
 
-        with self.assertRaises(EVP.EVPError):
+        # The reported IV is longer than AES-CBC uses, hence the warning.
+        with self.assertRaises(EVP.EVPError), self.assertWarns(
+            EVP.KeyTruncationWarning
+        ):
             decrypt(
                 unhexlify(
                     "941d3647a642fab26d9f99a195098b91252c652d07235b9db35758c401627711724637648e45cad0f1121751a1240a4134998cfdf3c4a95c72de2a2444de3f9e40d881d7f205630b0d8ce142fdaebd8d7fbab2aea3dc47f5f29a0e9b55aae59222671d8e2877e1fb5cd8ef1c427027e0"
@@ -1162,6 +1169,39 @@ class CipherTestCase(unittest.TestCase):
             m2.cipher_init(ctx, m2.aes_128_cbc(), None, None, 1)
         finally:
             m2.cipher_ctx_free(ctx)
+
+    def test_cipher_truncation_warning(self):
+        key, iv = 32 * b"k", 32 * b"i"
+        outputs = []
+        for given_key, given_iv, warns in (
+            (key[:16], iv[:16], 0),
+            (key, iv[:16], 1),
+            (key[:16], iv, 1),
+            (key, iv, 2),
+        ):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                cipher = EVP.Cipher("aes_128_cbc", given_key, given_iv, 1)
+            self.assertEqual(
+                [w.category for w in caught], [EVP.KeyTruncationWarning] * warns
+            )
+            # The warning points at the caller.
+            for w in caught:
+                self.assertEqual(w.filename, __file__)
+            outputs.append(cipher.update(b"x" * 20) + cipher.final())
+        # Compatibility: the extra bytes are ignored, as before.
+        self.assertEqual(len(set(outputs)), 1)
+
+        # No warning for derived keys, an ECB cipher without an IV, or
+        # input that is rejected anyway.
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            EVP.Cipher("aes_128_cbc", b"pw", iv[:16], 1, 1, "sha256", b"saltsalt")
+            EVP.Cipher("aes_128_ecb", key[:16], b"", 1)
+            with self.assertRaises(EVP.EVPError):
+                EVP.Cipher("aes_128_gcm", key, iv[:13], 1)
+        self.assertEqual(caught, [])
+        self.assertTrue(issubclass(EVP.KeyTruncationWarning, UserWarning))
 
     def test_cipher_init_short_key_iv(self):
         key = b"\x01" * 16

@@ -323,6 +323,10 @@ Unreleased
   EVP_BytesToKey and BIO.CipherStream. Buffers shorter than the cipher
   needs now raise. An empty salt now derives the unsalted key. Reported
   by Anthropic OSS Scanner as ANT-2026-SR2LJQ4C.
+- EVP.Cipher and BIO.CipherStream emit EVP.KeyTruncationWarning when a
+  key or IV is longer than the cipher uses. The extra bytes are still
+  ignored as before. New m2.cipher_key_length() and m2.cipher_iv_length()
+  report the lengths a cipher reads.
 - Fix RSA.sign_rsassa_pss() signing and returning an uninitialised
   buffer, and so disclosing heap contents, when the PSS parameters do
   not fit the key. It now raises RSAError. Reported by Anthropic OSS

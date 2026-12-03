@@ -7,7 +7,7 @@ import logging
 import os
 from typing import Callable, IO, Iterable, Optional, Union, TYPE_CHECKING
 
-from M2Crypto import m2, types as C
+from M2Crypto import m2, util, types as C
 
 if TYPE_CHECKING:
     import M2Crypto.SSL as SSL
@@ -400,6 +400,11 @@ class CipherStream(BIO):
         iv: Union[str, bytes],
         op: int,
     ) -> None:
+        """Push a cipher filter onto this stream.
+
+        A key or IV shorter than the cipher needs raises BIOError; a
+        longer one is truncated with util.KeyTruncationWarning.
+        """
         cipher = getattr(m2, algo, None)
         if cipher is None:
             raise ValueError("unknown cipher", algo)
@@ -413,6 +418,7 @@ class CipherStream(BIO):
             m2.bio_set_cipher(self.bio, cipher(), key, iv, int(op))
         except (OSError, ValueError) as ex:
             raise BIOError("BIOError: {}".format(str(ex)))
+        util.warn_if_truncated(cipher(), key, iv)
         assert self.bio is not None
         m2.bio_push(self.bio, self.obio._ptr())
 

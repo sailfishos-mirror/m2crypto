@@ -1,6 +1,33 @@
-Unreleased
-----------
+0.52.0 - 2026-12-03
+-------------------
 
+Security release fixing series of security issues reported by
+Anthropic OSS Scanner. Thank you, Anthropic.
+
+- Verification callbacks are now isolated per SSL context and X509 store,
+  with managed lifetimes and GC-visible high-level callback ownership.
+  CVE-2026-138791 (ANT-2026-IIATYC08).
+- Client STARTTLS handshakes now run the configured post-connection check
+  after success and close the connection when that policy rejects a peer.
+  CVE-2026-127197 (ANT-2026-XS34OL9W).
+- AES-GCM now requires exactly 12 IV bytes instead of silently truncating
+  longer nonces. set_iv_len(12) works; other lengths are explicitly rejected.
+  CVE-2026-138794 (ANT-2026-MDBMY3WL).
+- EVP.Cipher.set_tag() now requires a full 16-byte authentication tag;
+  message-supplied truncated tags can no longer weaken verification.
+  CVE-2026-138793 (ANT-2026-7IQVGBCZ).
+- BIO.CipherStream now rejects AEAD ciphers because it has no API to
+  exchange and authenticate their tags. Use EVP.Cipher for AES-GCM.
+  CVE-2026-138792 (ANT-2026-IQBK2CQH).
+- Honour explicit HTTPS handlers in m2urllib2.build_opener() without
+  discarding a supplied ssl_context. An M2Crypto handler class is built
+  with that context; a context combined with a handler instance or a
+  urllib.request HTTPS handler, or several HTTPS handlers, raise
+  ValueError. CVE-2026-138790 (ANT-2026-KPZ2MEDO).
+- Fix a double free and use-after-free in SSL.Connection.get_session().
+  Returned sessions now hold their own OpenSSL reference, so the session
+  and connection can safely be released in either order.
+  CVE-2026-127195 (ANT-2026-5DSZ8KZ7).
 - Failed BIO cipher initialisation releases key/IV buffer exports, and
   failed writes release their input exports without losing the native
   error when a Python buffer-release hook runs.
@@ -81,107 +108,75 @@ Unreleased
   escape undecodable bytes without changing identity matching.
 - Cookie validators reject surrogate input and use constant-time MAC
   comparisons for valid ASCII MACs.
-
 - Engine.init() is idempotent per wrapper; finish() without a functional
   reference returns 0 without releasing structural ownership.
-
 - Context.add_session() caches a private SSL_SESSION copy. One caller
   session can safely be inserted into multiple caches; repeated insertion
   replaces the cached copy rather than returning 0 for pointer identity.
-
 - x509v3_ext_conf() no longer consumes its context. Low-level callers
   must release it with x509v3_ctx_free(); new_extension() handles cleanup
   on every exit and supports subjectKeyIdentifier:hash with pkey.
-
 - Replace X509 name entries through X509_NAME APIs so edits invalidate
   the cached encoding while preserving entry order and RDN grouping.
-
 - Run TLS server handshakes in request workers with a per-connection
   timeout so silent clients do not stall the accept loop.
-
 - Treat TLS WANT results according to blocking, timed and nonblocking
   modes; report socket timeouts and EINTR retries instead of EOF or
   silent write failure.
-
 - Return owned copies from X509 certificate and CRL time getters so
   later setters or parent destruction cannot invalidate existing values.
-
 - Return detached copies from certificate, request and CRL name getters,
   and keep name-entry parents alive while entries are used.
-
 - Keep each OpenSSL provider library context alive for the process so
   derived keys and certificates cannot outlive their context.
-
 - Treat verification callback results outside integer 0 or 1 as failures
   in both TLS and X509 store verification.
-
 - Invalidate X509 store-context wrappers after verification callbacks;
   certificates returned by the callback are independent copies.
-
 - Report password callback failures from PEM readers as the module's
   load error (EVPError, RSAError, DSAError, OSError for EC private keys,
   SSLError for SSL.Context) with the callback's exception as __cause__,
   and free any key OpenSSL returned meanwhile. KeyboardInterrupt and
   other BaseExceptions propagate unchanged. A failed callback is not
   called again when OpenSSL retries, and no PEM errors stay queued.
-
 - Clear stale OpenSSL errors before parsing DH and DSA MPI parameters,
   and preserve the parser's error when malformed input is rejected.
-
 - Free newly allocated DH, DSA and RSA objects when parameter parsing
   fails in their factory functions.
-
 - EVP.PKey.assign_rsa() and assign_ec() now take independent key
   references; the legacy capture argument is retained but ignored.
-
 - Refuse encrypted PEM headers in readers for certificates, requests,
   CRLs, public keys, parameters, PKCS7 objects and SSL sessions without
   prompting for a passphrase.
-
 - Treat close_notify before handshake completion as an SSL handshake
   failure on both client and server paths.
-
 - Free EC public-key objects when point decoding fails and release the
   input buffer on all failure paths.
-
 - Return SSL cipher-list snapshots instead of wrappers around OpenSSL's
   connection-owned cipher stack.
-
 - Give SSL.Connection its own BIO references so BIO wrappers remain
   independently owned and usable after the connection is released.
-
 - Detach owned BIOs from filter chains before freeing them, so filters
   cannot retain pointers to freed BIO objects.
-
 - Keep SSLBio's Connection alive while attached and free the BIO chain
   without changing the Connection's ownership of its SSL object.
-
 - Preserve the current EVP digest context when reset_context() rejects
   an unknown digest name.
-
 - Reject RC4 updates until a non-empty key has been successfully set.
-
 - Reject empty RC4 keys in the native setter before calling RC4_set_key.
-
 - Initialise all X509V3_CTX fields before parsing extension values so
   context-dependent extensions fail cleanly instead of dereferencing
   uninitialised pointers.
-
 - Raise EVPError when a legacy RSA or DSA key cannot be exported to read
   its modulus, rather than dereferencing a NULL key.
-
 - Allocate a full cipher block of output space for each EVP cipher update,
   including padded decryption.
-
 - Reject line breaks in proxy CONNECT headers and invalid tunnel target
   hosts before writing the request.
-
 - Tear down proxy sockets after failed CONNECT or TLS setup so retries
   cannot reuse the plaintext connection.
-
 - Release the Python GIL while OpenSSL validates Diffie-Hellman
   parameters, so large groups do not block unrelated Python threads.
-
 - DH.check_params() refuses moduli larger than its new max_bits
   argument with DHError before doing any work. The default,
   DH.CHECK_MAX_BITS, is the new m2.OPENSSL_DH_MAX_MODULUS_BITS (normally
@@ -189,160 +184,97 @@ Unreleased
   derivation; checking an 8192-bit prime already
   takes over half a minute. Pass a larger value, or None, to check
   trusted larger parameters.
-
 - Reject invalid AES key and block lengths before calling fixed-size
   OpenSSL AES primitives.
-
 - Clear stale OpenSSL errors before TLS and BIO I/O so unrelated failures
   do not turn retryable operations or EOF into errors.
-
 - Close SSL server requests rejected by ``verify_request()`` without
   waiting for the peer to send its TLS close notification.
-
 - Bound SSL.Connection.recv_into() work to one TLS record and leave
   unused memoryview bytes untouched instead of zero-filling them.
-
 - Release temporary Python objects while enumerating built-in EC curves,
   preventing a reference leak on each call.
-
 - Provider load errors no longer include the supplied URI, which may
   contain PINs or other credentials.
-
 - Create newly saved private-key files with owner-only permissions.
   Existing files keep their current permissions and ownership, and a
   symbolic link is followed; see doc/api-contract-changes.md.
-
 - Honour urllib HTTPS request timeouts during connection setup and TLS
   handshakes instead of allowing a silent server to block indefinitely.
-
 - Terminate buffers before passing them to OpenSSL's hex parser, avoiding
   out-of-bounds reads from non-NUL-terminated inputs.
-
 - Treat ``weak_crypto=False`` and ``weak_crypto=0`` like the default,
   disabling legacy protocols. Pass ``weak_crypto=1`` to enable them.
-
-- Verification callbacks are now isolated per SSL context and X509 store,
-  with managed lifetimes and GC-visible high-level callback ownership.
-  CVE-2026-138791. Reported by Anthropic OSS Scanner as
-  ANT-2026-IIATYC08.
-
 - TLS reads now classify zero returns with SSL_get_error(). Fatal alerts
   and abrupt transport EOF raise; only close_notify is orderly EOF.
-
 - Server accept() and STARTTLS now honour the documented post-connection
   callback, use the accepted peer address, and close rejected connections.
-
-- Client STARTTLS handshakes now run the configured post-connection check
-  after success and close the connection when that policy rejects a peer.
-  CVE-2026-127197. Reported by Anthropic OSS Scanner as
-  ANT-2026-XS34OL9W.
-
 - Export SSL_OP_* from the build headers with unsigned 64-bit masks, not
   obsolete literals. Context.clear_options() can now remove option bits.
-
 - Reject embedded NULs in X509 name text, expected hostnames and SNI names
   instead of silently passing only their prefix to OpenSSL.
-
 - EC.compute_dh_key() now checks peer group equality, curve membership,
   subgroup validity and infinity, and raises on non-positive derivation.
-
 - DH.compute_key() validates parameters and peer range/subgroup membership.
   Groups without an explicit subgroup order must use a safe prime. Failed
   native derivations raise DHError, including zero returns, rather than
   returning an empty secret and leaving OpenSSL errors queued.
-
 - DH.check_params() now returns OpenSSL validation flags and raises on
   check failure rather than reporting invalid groups as valid.
-
-- AES-GCM now requires exactly 12 IV bytes instead of silently truncating
-  longer nonces. set_iv_len(12) works; other lengths are explicitly rejected.
-  CVE-2026-138794. Reported by Anthropic OSS Scanner as
-  ANT-2026-MDBMY3WL.
-
-- EVP.Cipher.set_tag() now requires a full 16-byte authentication tag;
-  message-supplied truncated tags can no longer weaken verification.
-  CVE-2026-138793. Reported by Anthropic OSS Scanner as
-  ANT-2026-7IQVGBCZ.
-
-- BIO.CipherStream now rejects AEAD ciphers because it has no API to
-  exchange and authenticate their tags. Use EVP.Cipher for AES-GCM.
-  CVE-2026-138792. Reported by Anthropic OSS Scanner as
-  ANT-2026-IQBK2CQH.
-
 - HTTPSConnection.set_tunnel() now raises NotImplementedError immediately
   instead of ignoring the tunnel and authenticating the proxy as target.
-
 - IP hostname verification now requires an iPAddress subjectAltName.
   IP commonNames are no longer accepted, including bracketed addresses.
-
 - X509 certificate, request, CRL, store and purpose verification now raise
   X509Error on native errors rather than returning a truthy negative value.
-
-- Honour explicit HTTPS handlers in m2urllib2.build_opener() without
-  discarding a supplied ssl_context. An M2Crypto handler class is built
-  with that context; a context combined with a handler instance or a
-  urllib.request HTTPS handler, or several HTTPS handlers, raise
-  ValueError. CVE-2026-138790. Reported by Anthropic OSS Scanner as
-  ANT-2026-KPZ2MEDO.
-
-- Fix a double free and use-after-free in SSL.Connection.get_session().
-  Returned sessions now hold their own OpenSSL reference, so the session
-  and connection can safely be released in either order.
-  CVE-2026-127195. Reported by Anthropic OSS Scanner as
-  ANT-2026-5DSZ8KZ7.
 - Fix a use-after-free in SMIME.write() with a data BIO and a PKCS7 that
-  is not a detached signature. Such calls now raise SMIME_Error.
-  Reported by Anthropic OSS Scanner as ANT-2026-SNORY04Z.
+  is not a detached signature. Such calls now raise SMIME_Error
+  (ANT-2026-SNORY04Z).
 - Fix a double free in SSL.Connection.set_client_CA_list_from_context(),
   which handed the context-owned CA list to the connection. Each
-  connection now gets its own copy. Reported by Anthropic OSS Scanner as
-  ANT-2026-K150J1IH.
+  connection now gets its own copy (ANT-2026-K150J1IH).
 - Fix a use-after-free in EC.pub(). The returned EC_pub now holds its
   own reference to the key, so it stays valid after the key pair is
-  gone. Reported by Anthropic OSS Scanner as ANT-2026-2FV26P2R.
+  gone (ANT-2026-2FV26P2R).
 - Fix a use-after-free in SMIME.PKCS7.get0_signers(). The returned
   signer certificates are now reference counted and outlive the PKCS7
-  and the supplied certificate stack. Reported by Anthropic OSS Scanner
-  as ANT-2026-LU7QL7SI.
+  and the supplied certificate stack (ANT-2026-LU7QL7SI).
 - Fix use-after-free in X509.X509_Store_Context, which did not keep the
   store, certificate, untrusted chain and CRLs passed to init() and
-  add_crls() alive. Reported by Anthropic OSS Scanner as
-  ANT-2026-H41JKVL2.
+  add_crls() alive (ANT-2026-H41JKVL2).
 - Fix a use-after-free in SSL.Connection.get_peer_cert_chain(). The
   returned chain is now a reference-counted copy, so it stays valid when
   a TLS 1.3 session ticket replaces the session or the connection is
-  gone. Reported by Anthropic OSS Scanner as ANT-2026-ZCKBUK2F.
+  gone (ANT-2026-ZCKBUK2F).
 - Fix a use-after-free in X509_Name_Entry.get_object(). It now returns
   an owned copy, so set_object() can no longer free an object still in
-  use. Reported by Anthropic OSS Scanner as ANT-2026-51PDQUXL.
+  use (ANT-2026-51PDQUXL).
 - Fix EVP.pbkdf2() returning uninitialised memory when key derivation
   fails, e.g. for an iteration count below one. Failed PBKDF2, HMAC and
-  EVP_BytesToKey calls now raise EVPError. Reported by Anthropic OSS
-  Scanner as ANT-2026-R752T14H.
+  EVP_BytesToKey calls now raise EVPError (ANT-2026-R752T14H).
 - Fix heap over-reads of short keys, IVs and salts in EVP.Cipher,
   EVP_BytesToKey and BIO.CipherStream. Buffers shorter than the cipher
-  needs now raise. An empty salt now derives the unsalted key. Reported
-  by Anthropic OSS Scanner as ANT-2026-SR2LJQ4C.
+  needs now raise. An empty salt now derives the unsalted key
+  (ANT-2026-SR2LJQ4C).
 - EVP.Cipher and BIO.CipherStream emit EVP.KeyTruncationWarning when a
   key or IV is longer than the cipher uses. The extra bytes are still
   ignored as before. New m2.cipher_key_length() and m2.cipher_iv_length()
   report the lengths a cipher reads.
 - Fix RSA.sign_rsassa_pss() signing and returning an uninitialised
   buffer, and so disclosing heap contents, when the PSS parameters do
-  not fit the key. It now raises RSAError. Reported by Anthropic OSS
-  Scanner as ANT-2026-VH6FC98D.
+  not fit the key. It now raises RSAError (ANT-2026-VH6FC98D).
 - Fix out-of-bounds reads in RSA RSASSA-PSS signing and verification.
   The digest must now be exactly as long as the hash output:
   sign_rsassa_pss() raises RSAError otherwise and verify_rsassa_pss()
-  returns 0. Reported by Anthropic OSS Scanner as ANT-2026-ZCNIUNB6.
+  returns 0 (ANT-2026-ZCNIUNB6).
 - Fix a NULL pointer dereference in len() and truth tests of a DSA
-  public key without domain parameters. They now raise DSAError.
-  Reported by Anthropic OSS Scanner as ANT-2026-WQH2UL2D.
+  public key without domain parameters. They now raise DSAError
+  (ANT-2026-WQH2UL2D).
 - Fix crashes in EVP.PKey digest signing and verification when context
   initialisation fails, e.g. for Ed25519 keys with an external digest.
   The init methods now raise EVPError, and digest_sign_final() and
   digest_verify_final() refuse EdDSA keys, which support only one-shot
-  operation. Reported by Anthropic OSS Scanner as ANT-2026-BK4LRI6I.
+  operation (ANT-2026-BK4LRI6I).
 
 0.51.0 - 2026-09-09
 -------------------

@@ -21,10 +21,52 @@ typedef void OSSL_LIB_CTX;
 typedef void OSSL_PROVIDER;
 #endif
 
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+/* Provider library contexts are kept for the life of the process (see
+ * M2Crypto/Provider.py). Python holds them only through objects that it
+ * frees at interpreter shutdown, after which nothing would point to the
+ * contexts and memory checkers would report every one, with everything
+ * created in it, as lost. Keep the pointers here as well, so the
+ * deliberately retained contexts stay reachable from native memory. */
+struct m2_provider_context_ref {
+    OSSL_LIB_CTX *libctx;
+    struct m2_provider_context_ref *next;
+};
+static struct m2_provider_context_ref *m2_provider_contexts = NULL;
+
+static int m2_provider_context_keep(OSSL_LIB_CTX *libctx)
+{
+    struct m2_provider_context_ref *ref = malloc(sizeof(*ref));
+
+    if (ref == NULL)
+        return 0;
+    ref->libctx = libctx;
+    ref->next = m2_provider_contexts;
+    m2_provider_contexts = ref;
+    return 1;
+}
+
+static void m2_provider_context_forget(OSSL_LIB_CTX *libctx)
+{
+    struct m2_provider_context_ref **link = &m2_provider_contexts;
+
+    while (*link != NULL) {
+        if ((*link)->libctx == libctx) {
+            struct m2_provider_context_ref *ref = *link;
+            *link = ref->next;
+            free(ref);
+            return;
+        }
+        link = &(*link)->next;
+    }
+}
+#endif
+
 /* Release functions for the output typemaps below. */
 static void m2_provider_libctx_free(OSSL_LIB_CTX *libctx)
 {
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    m2_provider_context_forget(libctx);
     OSSL_LIB_CTX_free(libctx);
 #else
     (void)libctx;
@@ -282,6 +324,12 @@ OSSL_LIB_CTX *provider_context_new(void)
     OSSL_LIB_CTX *libctx = OSSL_LIB_CTX_new();
     if (libctx == NULL) {
         raise_ossl_error(provider_exc(), "Failed to create OpenSSL library context");
+        return NULL;
+    }
+    if (!m2_provider_context_keep(libctx)) {
+        OSSL_LIB_CTX_free(libctx);
+        PyErr_NoMemory();
+        return NULL;
     }
     return libctx;
 #endif
@@ -292,6 +340,7 @@ void provider_context_free(OSSL_LIB_CTX *libctx)
 #if OPENSSL_VERSION_NUMBER < 0x30000000L
     (void)libctx;
 #else
+    m2_provider_context_forget(libctx);
     OSSL_LIB_CTX_free(libctx);
 #endif
 }

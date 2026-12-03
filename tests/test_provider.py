@@ -556,6 +556,20 @@ class TestProviderContextLifetime(unittest.TestCase):
         second = Provider.Provider("default")
         self.assertIs(first._context, second._context)
 
+    def test_raw_contexts_freed_in_any_order(self):
+        # The native list that keeps provider contexts reachable must drop
+        # exactly the context freed, whatever the order, and leave the
+        # retained provider contexts usable.
+        kept = Provider.Provider("default")
+        for order in ((0, 1, 2), (2, 1, 0), (1, 0, 2)):
+            contexts = [m2.provider_context_new() for _ in range(3)]
+            for index in order:
+                m2.provider_context_free(contexts[index])
+        self.assertIs(Provider.Provider("default")._context, kept._context)
+        pkey = m2.provider_generate_ec_key_pair("prime256v1", kept._context, kept._ptr)
+        m2.pkey_free(pkey)
+        self.assertEqual(m2.err_peek_error(), 0)
+
 
 def suite():
     suite = unittest.TestSuite()

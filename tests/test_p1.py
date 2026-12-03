@@ -194,6 +194,98 @@ class ECDHPolicyTests(unittest.TestCase):
             infinity = EC.pub_key_from_params(EC.NID_X9_62_prime256v1, b"\x00")
             a.compute_dh_key(infinity)
 
+    def test_explicit_parameter_peers(self):
+        # OpenSSL 3.0 still loads peer keys with explicit curve parameters
+        # (newer releases may refuse some at load time). Such a peer may
+        # only derive a secret when its curve is the private key's curve.
+        p256 = dict(
+            p=0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF,
+            a=0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFC,
+            b=0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B,
+            gx=0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+            gy=0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5,
+            n=0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551,
+        )
+        k1 = dict(
+            p=0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F,
+            a=0,
+            b=7,
+            gx=0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+            gy=0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8,
+            n=0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141,
+        )
+
+        def tlv(tag, body):
+            if len(body) < 0x80:
+                return bytes([tag, len(body)]) + body
+            size = len(body).to_bytes(2, "big")
+            return bytes([tag, 0x82]) + size + body
+
+        def integer(value):
+            return tlv(0x02, value.to_bytes(value.bit_length() // 8 + 1, "big"))
+
+        def point(x, y):
+            return b"\x04" + x.to_bytes(32, "big") + y.to_bytes(32, "big")
+
+        def explicit_der(curve, q, generator=None):
+            field = tlv(0x30, bytes.fromhex("06072a8648ce3d0101") + integer(curve["p"]))
+            coefficients = tlv(
+                0x30,
+                tlv(0x04, curve["a"].to_bytes(32, "big"))
+                + tlv(0x04, curve["b"].to_bytes(32, "big")),
+            )
+            params = tlv(
+                0x30,
+                integer(1)
+                + field
+                + coefficients
+                + tlv(0x04, generator or point(curve["gx"], curve["gy"]))
+                + integer(curve["n"])
+                + integer(1),
+            )
+            algorithm = tlv(0x30, bytes.fromhex("06072a8648ce3d0201") + params)
+            return tlv(0x30, algorithm + tlv(0x03, b"\x00" + q))
+
+        def point_on_other_curve(b):
+            x = 2
+            p, a = p256["p"], p256["a"]
+            while True:
+                rhs = (x * x * x + a * x + b) % p
+                y = pow(rhs, (p + 1) // 4, p)  # p = 3 mod 4
+                if y * y % p == rhs:
+                    return point(x, y)
+                x += 1
+
+        def raw_point(key):
+            return key.pub().get_der()[-65:]
+
+        mine = EC.gen_params(EC.NID_X9_62_prime256v1)
+        peer = EC.gen_params(EC.NID_X9_62_prime256v1)
+        foreign = EC.gen_params(EC.NID_secp256k1)
+        for key in (mine, peer, foreign):
+            key.gen_key()
+
+        # The same curve, encoded explicitly, derives the same secret.
+        try:
+            same = EC.pub_key_from_der(explicit_der(p256, raw_point(peer)))
+        except EC.ECError:
+            same = None  # refusing explicit parameters at all is acceptable
+        if same is not None:
+            self.assertEqual(mine.compute_dh_key(same), peer.compute_dh_key(mine.pub()))
+
+        # A valid key of another named curve, or a point on another curve
+        # over the same field, is refused when loaded or when used.
+        other = point_on_other_curve(7)
+        for der in (
+            explicit_der(k1, raw_point(foreign)),
+            # Its generator is the point itself, with P-256's (false) order.
+            explicit_der(dict(p256, b=7), other, generator=other),
+        ):
+            for _ in range(2):
+                with self.assertRaises(EC.ECError):
+                    mine.compute_dh_key(EC.pub_key_from_der(der))
+                self.assertEqual(m2.err_peek_error(), 0)
+
 
 class TextPolicyTests(unittest.TestCase):
     """Embedded NULs must not truncate validated names or expected hosts."""

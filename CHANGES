@@ -41,6 +41,12 @@ Unreleased
   and groupless key-length queries likewise raise ECError rather than
   crashing, raising AssertionError or returning an empty public key,
   and failed key checks leave no OpenSSL errors queued.
+- DH.gen_key() and the raw m2.dh_generate_key() raise DHError for a DH
+  object without parameters instead of crashing.
+- SSL.Connection.close() no longer leaves an OpenSSL error queued when
+  the peer has already closed the connection.
+- m2.util_string_to_hex() rejects input containing a NUL byte with
+  ValueError instead of converting only the part before it.
 - HTTPS through a proxy works again: ProxyHTTPSConnection and
   m2urllib2 with ProxyHandler send one CONNECT and the target's Host
   header, and honour the timeout at every stage. The

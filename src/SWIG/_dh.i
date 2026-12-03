@@ -17,8 +17,6 @@ extern DH *DH_new(void);
 extern void DH_free(DH *);
 %rename(dh_size) DH_size;
 extern int DH_size(const DH *);
-%rename(dh_generate_key) DH_generate_key;
-extern int DH_generate_key(DH *);
 %rename(dhparams_print) DHparams_print;
 %threadallow DHparams_print;
 extern int DHparams_print(BIO *, const DH *);
@@ -83,6 +81,22 @@ DH *dh_generate_parameters(int plen, int g, PyObject *pyfunc) {
     m2_PyErr_Msg(_dh_err);
     DH_free(dh);
     return NULL;
+}
+
+/* DH_generate_key() dereferences the prime without checking it. */
+int dh_generate_key(DH *dh) {
+    const BIGNUM *p = NULL, *g = NULL;
+
+    DH_get0_pqg(dh, &p, NULL, &g);
+    if (p == NULL || g == NULL) {
+        PyErr_SetString(_dh_err, "DH parameters are unset");
+        return -1;
+    }
+    if (DH_generate_key(dh) != 1) {
+        m2_PyErr_Msg(_dh_err);
+        return -1;
+    }
+    return 1;
 }
 
 int dh_check(DH *dh) {

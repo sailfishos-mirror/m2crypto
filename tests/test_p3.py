@@ -116,6 +116,28 @@ class KeyGenerationTests(TestCase):
                 with BIO.MemoryBuffer(b"healthy") as bio:
                     self.assertEqual(bio.read(), b"healthy")
 
+    def test_unset_parameters(self):
+        # Without the mock above: DH_generate_key() dereferenced a missing
+        # prime, and DSA and EC must keep failing cleanly as well.
+        keys = (
+            (lambda: DH.DH(m2.dh_new(), 1), DH.DHError),
+            (lambda: DSA.DSA(m2.dsa_new(), 1), DSA.DSAError),
+            (lambda: EC.EC(m2.ec_key_new(), 1), EC.ECError),
+        )
+        for make, error in keys:
+            key = make()
+            for _ in range(4):
+                with self.assertRaises(error) as cm:
+                    key.gen_key()
+                self.assertNotIsInstance(cm.exception, SystemError)
+                self.assertEqual(Err.peek_error_code(), 0)
+        raw = DH.DH(m2.dh_new(), 1)
+        for _ in range(4):
+            with self.assertRaisesRegex(DH.DHError, "parameters are unset"):
+                m2.dh_generate_key(raw.dh)
+        with BIO.MemoryBuffer(b"healthy") as bio:
+            self.assertEqual(bio.read(), b"healthy")
+
     def test_native_dh_failure(self):
         raw = (2**10000 + 1).to_bytes(1251, "big")
         dh = DH.set_params(len(raw).to_bytes(4, "big") + raw, b"\x00\x00\x00\x01\x02")

@@ -3,7 +3,6 @@
 from unittest import mock
 import urllib.error
 import urllib.request
-import os
 import socket
 import ssl
 import threading
@@ -528,12 +527,19 @@ class TLSReadTests(unittest.TestCase):
                     if ending == "clean":
                         tls.unwrap().close()
                     else:
-                        fd = tls.detach()
+                        # On Windows a socket is not a C runtime file
+                        # descriptor, so os.write()/os.close() fail with
+                        # EBADF; use a plain socket object instead.
+                        raw = socket.socket(
+                            tls.family,
+                            tls.type,
+                            fileno=tls.detach(),
+                        )
                         try:
                             if ending == "corrupt":
-                                os.write(fd, b"\x17\x03\x03\x00\x10" + b"x" * 16)
+                                raw.sendall(b"\x17\x03\x03\x00\x10" + b"x" * 16)
                         finally:
-                            os.close(fd)
+                            raw.close()
             except BaseException as exc:
                 errors.append(exc)
 

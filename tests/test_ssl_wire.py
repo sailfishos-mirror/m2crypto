@@ -120,6 +120,8 @@ class StarttlsHostTests(unittest.TestCase):
                         chunk = tls.recv(64)
                         if not chunk:
                             break
+                        if not received:
+                            tls.sendall(b"250 ok\r\n")
                         received += chunk
                 except (OSError, ssl.SSLError):
                     pass
@@ -136,6 +138,10 @@ class StarttlsHostTests(unittest.TestCase):
         try:
             conn.handshake_on_existing_socket()
             conn.write(b"EHLO client\r\n")
+            # Read the reply, and with it the TLS 1.3 session tickets,
+            # before closing. On Windows socketpair() is TCP, and closing
+            # with unread data sends RST, which aborts the server.
+            self.assertEqual(conn.read(64), b"250 ok\r\n")
         except SSL.SSLError as exc:
             error = exc
         finally:
@@ -312,10 +318,16 @@ class ProtocolVersionTests(unittest.TestCase):
     def handshake(self, server_options, client_ctx):
         server_sock, client_sock = socket_pair()
 
+        server_ctx = stdlib_server_context(server_options)
+        # A TLS 1.3 server sends its session tickets after the client
+        # considers the handshake complete. The client closes at once,
+        # and Windows aborts the server's ticket write (WSAECONNABORTED)
+        # inside do_handshake(). Python 3.6 has no num_tickets.
+        if hasattr(server_ctx, "num_tickets"):
+            server_ctx.num_tickets = 0
+
         def serve(sock):
-            tls = stdlib_server_context(server_options).wrap_socket(
-                sock, server_side=True
-            )
+            tls = server_ctx.wrap_socket(sock, server_side=True)
             version = tls.version()
             tls.close()
             return version

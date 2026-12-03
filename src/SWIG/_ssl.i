@@ -28,12 +28,52 @@ static int m2_ssl_passphrase_index = -1;
 #include <ws2tcpip.h>
 #pragma comment(lib, "Ws2_32")
 typedef unsigned __int64 uint64_t;
-#define EINTR WSAEINTR // Map EINTR for Windows Sockets if needed elsewhere
 #else
 #include <sys/time.h>
 #include <poll.h>
 #include <errno.h>
 #endif
+
+/*
+ * Winsock reports socket failures through WSAGetLastError(), not
+ * errno.  Read the value straight after the failing call, before the
+ * GIL is reacquired: CPython preserves errno across that, but taking
+ * the GIL on Windows can overwrite the last-error value.
+ */
+static int m2_sock_errno(void) {
+#ifdef _WIN32
+    return WSAGetLastError();
+#else
+    return errno;
+#endif
+}
+
+/* An SO_RCVTIMEO/SO_SNDTIMEO timeout on a blocking socket. */
+static int m2_sock_errno_is_timeout(int sock_err) {
+#ifdef _WIN32
+    return sock_err == WSAETIMEDOUT || sock_err == WSAEWOULDBLOCK;
+#else
+    return sock_err == EAGAIN || sock_err == EWOULDBLOCK;
+#endif
+}
+
+static int m2_sock_errno_is_eintr(int sock_err) {
+#ifdef _WIN32
+    return sock_err == WSAEINTR;
+#else
+    return sock_err == EINTR;
+#endif
+}
+
+/* Raise exc as (code, message) for a captured socket error. */
+static void m2_PyErr_SetFromSockErrno(PyObject *exc, int sock_err) {
+#ifdef _WIN32
+    PyErr_SetExcFromWindowsErr(exc, sock_err);
+#else
+    errno = sock_err;
+    PyErr_SetFromErrno(exc);
+#endif
+}
 %}
 
 %include <openssl/safestack.h>
@@ -639,7 +679,7 @@ int ssl_set_fd(SSL *ssl, int fd) {
 }
 
 
-static void ssl_handle_error(int ssl_err, int ret) {
+static void ssl_handle_error(int ssl_err, int ret, int sock_err) {
     unsigned long err;
 
     switch (ssl_err) {
@@ -652,10 +692,10 @@ static void ssl_handle_error(int ssl_err, int ret) {
                 m2_PyErr_SetString_from_openssl_error(_ssl_err, err);
             else if (ret == 0)
                 PyErr_SetString(_ssl_err, "unexpected eof");
-            else if (ret == -1 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            else if (ret == -1 && m2_sock_errno_is_timeout(sock_err))
                 PyErr_SetString(_ssl_timeout_err, "The operation timed out");
             else if (ret == -1)
-                PyErr_SetFromErrno(_ssl_err);
+                m2_PyErr_SetFromSockErrno(_ssl_err, sock_err);
             else
                 assert(0);
             break;
@@ -696,7 +736,7 @@ static int ssl_sleep_with_timeout(SSL *ssl, const struct timeval *start,
     struct pollfd fd;
 #endif
     struct timeval now, deadline, remaining;
-    int ms, tmp;
+    int ms, tmp, sock_err = 0;
     long remaining_ms; // Use long for intermediate calculation
 
     assert(timeout > 0);
@@ -786,6 +826,8 @@ again:
 #else
     tmp = poll(&fd, 1, ms);
 #endif
+    if (tmp == -1)
+        sock_err = m2_sock_errno();
     Py_END_ALLOW_THREADS
 
     switch (tmp) {
@@ -794,13 +836,9 @@ again:
         case 0:
             goto timeout_error;
         case -1:
-#ifdef _WIN32
-            if (WSAGetLastError() == EINTR)
-#else
-            if (errno == EINTR)
-#endif
+            if (m2_sock_errno_is_eintr(sock_err))
                 goto again;
-            PyErr_SetFromErrno(_ssl_err);
+            m2_PyErr_SetFromSockErrno(_ssl_err, sock_err);
             return -1;
     }
     // This point should be unreachable due to switch handling all cases
@@ -814,7 +852,7 @@ again:
 
 PyObject *ssl_accept(SSL *ssl, double timeout) {
     PyObject *obj = NULL;
-    int r = 0, ssl_err = 0;
+    int r = 0, ssl_err = 0, sock_err = 0;
     struct timeval tv_start;
     int sleep_result;
     int has_timeout = (timeout > 0);
@@ -832,6 +870,7 @@ PyObject *ssl_accept(SSL *ssl, double timeout) {
 
         Py_BEGIN_ALLOW_THREADS
         r = SSL_accept(ssl);
+        sock_err = m2_sock_errno();
         ssl_err = SSL_get_error(ssl, r);
         Py_END_ALLOW_THREADS
 
@@ -883,9 +922,9 @@ PyObject *ssl_accept(SSL *ssl, double timeout) {
 
             case SSL_ERROR_SSL:      // SSL library error
             case SSL_ERROR_SYSCALL:  // System call error (I/O, EOF)
-                if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+                if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && m2_sock_errno_is_eintr(sock_err))
                     continue;
-                ssl_handle_error(ssl_err, r); // Sets the Python exception
+                ssl_handle_error(ssl_err, r, sock_err); // Sets the Python exception
                 obj = NULL;
                 goto done;
 
@@ -904,7 +943,7 @@ done:
 
 PyObject *ssl_connect(SSL *ssl, double timeout) {
     PyObject *obj = NULL;
-    int r, ssl_err;
+    int r, ssl_err, sock_err = 0;
     struct timeval tv;
 
     if (timeout > 0 && gettimeofday(&tv, NULL) != 0) {
@@ -915,6 +954,7 @@ PyObject *ssl_connect(SSL *ssl, double timeout) {
     Py_BEGIN_ALLOW_THREADS
     ERR_clear_error();
     r = SSL_connect(ssl);
+    sock_err = m2_sock_errno();
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
 
@@ -948,9 +988,9 @@ PyObject *ssl_connect(SSL *ssl, double timeout) {
             break;
         case SSL_ERROR_SSL:
         case SSL_ERROR_SYSCALL:
-            if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+            if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && m2_sock_errno_is_eintr(sock_err))
                 goto again;
-            ssl_handle_error(ssl_err, r);
+            ssl_handle_error(ssl_err, r, sock_err);
             obj = NULL;
             break;
     }
@@ -973,7 +1013,7 @@ void ssl_set_shutdown1(SSL *ssl, int mode) {
 PyObject *ssl_read(SSL *ssl, int num, double timeout) {
     PyObject *obj = NULL;
     void *buf;
-    int r;
+    int r, sock_err = 0;
     struct timeval tv;
 
     if (timeout > 0 && gettimeofday(&tv, NULL) != 0) {
@@ -991,6 +1031,7 @@ PyObject *ssl_read(SSL *ssl, int num, double timeout) {
         Py_BEGIN_ALLOW_THREADS
         ERR_clear_error();
         r = SSL_read(ssl, buf, num);
+        sock_err = m2_sock_errno();
         ssl_err = SSL_get_error(ssl, r);
         Py_END_ALLOW_THREADS
 
@@ -1044,9 +1085,9 @@ PyObject *ssl_read(SSL *ssl, int num, double timeout) {
                  * be called. */
                 case SSL_ERROR_SSL:
                 case SSL_ERROR_SYSCALL:
-                    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+                    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && m2_sock_errno_is_eintr(sock_err))
                         continue;
-                    ssl_handle_error(ssl_err, r);
+                    ssl_handle_error(ssl_err, r, sock_err);
                     obj = NULL;
                     goto cleanup;
                 default:
@@ -1075,7 +1116,7 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
     PyObject *obj = NULL;
     void *buf = NULL; // Initialize to NULL
     int r = 0;
-    int ssl_err = 0;
+    int ssl_err = 0, sock_err = 0;
     unsigned long err_code = 0; // For SYSCALL OpenSSL error code
 
     // Ensure num is non-negative; handle potentially large num if necessary
@@ -1099,6 +1140,7 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
 
     Py_BEGIN_ALLOW_THREADS
     r = SSL_read(ssl, buf, num);
+    sock_err = m2_sock_errno();
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
 
@@ -1107,7 +1149,7 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
         PyMem_Free(buf);
         return NULL;
     }
-    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && m2_sock_errno_is_eintr(sock_err))
         goto again;
 
     switch (ssl_err) {
@@ -1142,7 +1184,7 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
         case SSL_ERROR_SYSCALL:
             // System call error (I/O, EOF)
             err_code = ERR_get_error(); // Check OpenSSL queue first
-            if (r == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (r == -1 && m2_sock_errno_is_timeout(sock_err)) {
                 Py_INCREF(Py_None);
                 obj = Py_None;
             } else if (err_code != 0) {
@@ -1151,8 +1193,8 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
                 // Unexpected EOF reported as SYSCALL
                 PyErr_SetString(_ssl_err, "Unexpected EOF received in violation of protocol");
             } else if (r == -1) {
-                // Underlying system call error, use errno
-                PyErr_SetFromErrno(_ssl_err);
+                // Underlying system call error
+                m2_PyErr_SetFromSockErrno(_ssl_err, sock_err);
             } else {
                 // Should not happen for SYSCALL with err_code 0
                  PyErr_Format(_ssl_err, "Internal error: Unexpected SSL_ERROR_SYSCALL state (r=%d)", r);
@@ -1175,7 +1217,7 @@ PyObject *ssl_read_nbio(SSL *ssl, int num) {
 }
 
 int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
-    int r, ssl_err, ret;
+    int r, ssl_err, ret, sock_err = 0;
     Py_buffer buf;
     struct timeval tv;
 
@@ -1193,6 +1235,7 @@ int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
     Py_BEGIN_ALLOW_THREADS
     ERR_clear_error();
     r = SSL_write(ssl, buf.buf, buf.len);
+    sock_err = m2_sock_errno();
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
 
@@ -1224,9 +1267,9 @@ int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
             break;
         case SSL_ERROR_SSL:
         case SSL_ERROR_SYSCALL:
-            if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+            if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && m2_sock_errno_is_eintr(sock_err))
                 goto again;
-            ssl_handle_error(ssl_err, r);
+            ssl_handle_error(ssl_err, r, sock_err);
         default:
             ret = -1;
     }
@@ -1238,7 +1281,7 @@ int ssl_write(SSL *ssl, PyObject *blob, double timeout) {
 int ssl_write_nbio(SSL *ssl, PyObject *blob) {
     Py_buffer buf;
     int r = 0;
-    int ssl_err = 0;
+    int ssl_err = 0, sock_err = 0;
     int ret = -1; // Default to error return, change on success
     unsigned long err_code = 0; // For SYSCALL OpenSSL error code
 
@@ -1258,6 +1301,7 @@ int ssl_write_nbio(SSL *ssl, PyObject *blob) {
     ERR_clear_error();
     Py_BEGIN_ALLOW_THREADS
     r = SSL_write(ssl, buf.buf, buf.len);
+    sock_err = m2_sock_errno();
     ssl_err = SSL_get_error(ssl, r);
     Py_END_ALLOW_THREADS
 
@@ -1266,7 +1310,7 @@ int ssl_write_nbio(SSL *ssl, PyObject *blob) {
         m2_PyBuffer_Release(blob, &buf);
         return -1;
     }
-    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && errno == EINTR)
+    if (ssl_err == SSL_ERROR_SYSCALL && r == -1 && m2_sock_errno_is_eintr(sock_err))
         goto again;
 
     switch (ssl_err) {
@@ -1302,7 +1346,7 @@ int ssl_write_nbio(SSL *ssl, PyObject *blob) {
         case SSL_ERROR_SYSCALL:
             // System call error (I/O, EOF)
             err_code = ERR_get_error();
-            if (r == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (r == -1 && m2_sock_errno_is_timeout(sock_err)) {
                 ret = -1;
             } else if (err_code != 0) {
                  m2_PyErr_SetString_from_openssl_error(_ssl_err, err_code);
@@ -1311,8 +1355,8 @@ int ssl_write_nbio(SSL *ssl, PyObject *blob) {
                 PyErr_SetString(PyExc_BrokenPipeError,
                                 "Unexpected EOF/Connection closed during write");
             } else if (r == -1) {
-                // Underlying system call error, use errno
-                PyErr_SetFromErrno(_ssl_err);
+                // Underlying system call error
+                m2_PyErr_SetFromSockErrno(_ssl_err, sock_err);
             } else {
                 // Should not happen for SYSCALL with err_code 0
                  PyErr_Format(_ssl_err, "Internal error: Unexpected SSL_ERROR_SYSCALL state (r=%d)", r);

@@ -518,7 +518,14 @@ class TestProviderContextLifetime(unittest.TestCase):
     needed.
     """
 
-    CERT_URI = "file:" + os.path.abspath(os.path.join("tests", "x509.pem"))
+    # OpenSSL's file store requires an absolute path after an explicit
+    # "file:" and recognises Windows drive letters only as "file:///C:/...".
+    # It does not percent-decode, so pathlib's as_uri() is unsuitable.
+    _CERT_PATH = os.path.abspath(os.path.join("tests", "x509.pem"))
+    if os.name == "nt":
+        CERT_URI = "file:///" + _CERT_PATH.replace("\\", "/")
+    else:
+        CERT_URI = "file:" + _CERT_PATH
 
     def test_pubkey_outlives_provider(self):
         provider = Provider.Provider("default")

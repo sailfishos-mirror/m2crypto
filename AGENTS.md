@@ -90,6 +90,9 @@ later file until it is cleared with `%typemap(out) TYPE * ;`.
 *   Python 3.15 removes `PyWeakref_GetObject()`. Use `PyWeakref_GetRef()` on
     3.13 and newer, with an incref'd borrowed-reference fallback for older
     versions.
+*   Winsock errors are in `WSAGetLastError()`, not `errno`, and reacquiring
+    the GIL can overwrite them. Capture `m2_sock_errno()` inside the
+    `Py_BEGIN_ALLOW_THREADS` block, straight after the SSL I/O call.
 *   Python's `ssl.OP_ALL` deliberately excludes
     `SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS`, unlike OpenSSL's `SSL_OP_ALL`.
 
@@ -133,6 +136,16 @@ parse edited examples and test their dependency-independent parts.
     deferred socket closure: it calls close before reading a
     `Connection: close` response body. Test file-close and urllib-release
     policies separately.
+*   On Windows `socket.socketpair()` is TCP loopback; closing with unread
+    data sends RST. A TLS 1.3 server writes session tickets after the
+    client's handshake ends, so a client closing at once aborts the
+    server (WinError 10053). Read a reply first, or set `num_tickets = 0`
+    (3.8+).
+*   Windows sockets are not C file descriptors: never use `os.write()` or
+    `os.close()` on a socket fileno in tests. OpenSSL's file store needs
+    `file:///C:/...` on Windows and does not percent-decode, so do not use
+    `Path.as_uri()`; its "unregistered scheme" error usually hides a path
+    error further down the queue.
 *   Provider tests must use a private `OSSL_LIB_CTX`. Loading the PKCS#11
     provider into the default context changes algorithm selection for later
     tests, and unloading it does not reliably clear the method cache.

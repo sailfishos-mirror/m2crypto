@@ -1,6 +1,6 @@
 # API error and ownership changes
 
-These changes apply to the unreleased version.
+These changes apply to 0.52.0.
 
 ## BIO and key failures
 
@@ -137,6 +137,40 @@ Direct callers of `m2.x509v3_ext_conf()` must now call
 context. Use `try` and `finally` to release it exactly once. The pkey
 helper installs a synthetic subject certificate owned by this context;
 do not replace its fields with borrowed certificate pointers.
+
+## X509 names
+
+`X509.get_subject()`, `X509.get_issuer()` and `Request.get_subject()`
+return a detached copy of the name, bound to its certificate or request.
+The copy stays valid after the parent is changed or freed. Each edit
+through the copy, by attribute assignment, `add_entry_by_txt()` or an
+entry's `set_data()` or `set_object()`, writes the whole name back
+through the parent's setter.
+
+Views are not refreshed when the parent changes. An edit through an
+older view therefore replaces the parent's name with that view's
+contents and silently discards changes made since it was obtained,
+whether through a newer view or a setter:
+
+```python
+old = cert.get_subject()
+new = cert.get_subject()
+new.CN = "example.org"  # the certificate has the new CN
+old.O = "Example"  # the certificate loses it again
+```
+
+Call the getter again after each change made elsewhere, or edit one
+unbound `X509_Name` and install it with `set_subject()` or
+`set_issuer()`. Those setters copy the name, so later edits to it do
+not reach the parent unless it is set again. `CRL.get_issuer()`
+returns an unbound copy; edits to it never change the CRL.
+
+Name entries keep their name alive. Entry edits replace the data or
+object in place, invalidating the cached encoding, and keep the
+entry's position and RDN grouping. Previously the getters returned
+borrowed pointers, which a setter or the parent's destruction could
+free while still in use, and entry edits could leave the displayed and
+signed encodings inconsistent.
 
 ## Certificate-chain key files
 

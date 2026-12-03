@@ -1798,8 +1798,8 @@ class CRL(object):
         @rtype: X509_Name
         @return: X509_Name of the issuer
 
-        Warning: X509_Name is tied to the CRL.  If the CRL goes out of scope
-        so does the underlying X509_Name of the issuer
+        The name is a detached copy: it remains valid after the CRL is
+        freed, and editing it does not change the CRL.
         """
         crl_issuer_x509_name = m2.x509_crl_get_issuer(self.crl)
         return _x509_name_copy(crl_issuer_x509_name)

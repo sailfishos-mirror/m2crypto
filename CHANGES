@@ -208,6 +208,8 @@ Unreleased
 
 - Verification callbacks are now isolated per SSL context and X509 store,
   with managed lifetimes and GC-visible high-level callback ownership.
+  CVE-2026-138791. Reported by Anthropic OSS Scanner as
+  ANT-2026-IIATYC08.
 
 - TLS reads now classify zero returns with SSL_get_error(). Fatal alerts
   and abrupt transport EOF raise; only close_notify is orderly EOF.
@@ -217,6 +219,8 @@ Unreleased
 
 - Client STARTTLS handshakes now run the configured post-connection check
   after success and close the connection when that policy rejects a peer.
+  CVE-2026-127197. Reported by Anthropic OSS Scanner as
+  ANT-2026-XS34OL9W.
 
 - Export SSL_OP_* from the build headers with unsigned 64-bit masks, not
   obsolete literals. Context.clear_options() can now remove option bits.
@@ -237,12 +241,18 @@ Unreleased
 
 - AES-GCM now requires exactly 12 IV bytes instead of silently truncating
   longer nonces. set_iv_len(12) works; other lengths are explicitly rejected.
+  CVE-2026-138794. Reported by Anthropic OSS Scanner as
+  ANT-2026-MDBMY3WL.
 
 - EVP.Cipher.set_tag() now requires a full 16-byte authentication tag;
   message-supplied truncated tags can no longer weaken verification.
+  CVE-2026-138793. Reported by Anthropic OSS Scanner as
+  ANT-2026-7IQVGBCZ.
 
 - BIO.CipherStream now rejects AEAD ciphers because it has no API to
   exchange and authenticate their tags. Use EVP.Cipher for AES-GCM.
+  CVE-2026-138792. Reported by Anthropic OSS Scanner as
+  ANT-2026-IQBK2CQH.
 
 - HTTPSConnection.set_tunnel() now raises NotImplementedError immediately
   instead of ignoring the tunnel and authenticating the proxy as target.
@@ -257,12 +267,14 @@ Unreleased
   discarding a supplied ssl_context. An M2Crypto handler class is built
   with that context; a context combined with a handler instance or a
   urllib.request HTTPS handler, or several HTTPS handlers, raise
-  ValueError.
+  ValueError. CVE-2026-138790. Reported by Anthropic OSS Scanner as
+  ANT-2026-KPZ2MEDO.
 
 - Fix a double free and use-after-free in SSL.Connection.get_session().
   Returned sessions now hold their own OpenSSL reference, so the session
-  and connection can safely be released in either order. Reported by
-  Anthropic OSS Scanner as ANT-2026-5DSZ8KZ7.
+  and connection can safely be released in either order.
+  CVE-2026-127195. Reported by Anthropic OSS Scanner as
+  ANT-2026-5DSZ8KZ7.
 - Fix a use-after-free in SMIME.write() with a data BIO and a PKCS7 that
   is not a detached signature. Such calls now raise SMIME_Error.
   Reported by Anthropic OSS Scanner as ANT-2026-SNORY04Z.

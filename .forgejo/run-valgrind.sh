@@ -16,10 +16,14 @@ run_check() {
     name=$1
     shift
     log="$log_dir/valgrind-$name.log"
+    # Keep the command's own output (e.g. which test failed) for the
+    # artifact as well; the job log is not always available.
+    out="$log_dir/valgrind-$name.out"
     "$valgrind" --leak-check=full --num-callers=40 --show-leak-kinds=definite,indirect \
         --errors-for-leak-kinds=definite,indirect --error-exitcode=99 \
-        --log-file="$log" "$@"
+        --log-file="$log" "$@" > "$out" 2>&1
     status=$?
+    cat "$out"
     printf '%s command exit: %s\n' "$name" "$status" >> "$log_dir/valgrind-status.txt"
     if [ "$status" -ne 0 ]; then
         failed=1

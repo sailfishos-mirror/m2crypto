@@ -60,4 +60,6 @@ jobs:
           path: |
             valgrind-unittest.log
             valgrind-doctest.log
+            valgrind-unittest.out
+            valgrind-doctest.out
             valgrind-status.txt

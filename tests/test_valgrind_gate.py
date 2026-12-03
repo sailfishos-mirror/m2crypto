@@ -121,6 +121,7 @@ class ValgrindRunnerTests(unittest.TestCase):
                         else ALL_FREED_LOG if all_freed else CLEAN_LOG
                     )
                     out.write("open(path, 'w').write({!r})\n".format(log))
+                out.write("sys.stderr.write('FAIL: test_from_' + path[-12:] + '\\n')\n")
                 out.write(
                     "sys.exit({} if 'unittest' in path else {})\n".format(
                         unittest_exit, doctest_exit
@@ -139,6 +140,12 @@ class ValgrindRunnerTests(unittest.TestCase):
             )
             with open(os.path.join(directory, "valgrind-status.txt")) as source:
                 status = source.read()
+            # The command output is kept for the artifact and still shown.
+            for name in ("unittest", "doctest"):
+                with open(os.path.join(directory, "valgrind-%s.out" % name)) as source:
+                    output = source.read()
+                self.assertIn("FAIL: test_from_", output)
+                self.assertIn(output, child.stdout)
             self.assertIn("unittest command exit: {}".format(unittest_exit), status)
             self.assertIn("doctest command exit: {}".format(doctest_exit), status)
             return child.returncode

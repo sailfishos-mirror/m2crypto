@@ -246,24 +246,34 @@ class DHTestCase(unittest.TestCase):
             raw = n.to_bytes(n.bit_length() // 8 + 1, "big")
             return len(raw).to_bytes(4, "big") + raw
 
+        def odd_multiple_of_3(bits):
+            # Odd and divisible by 3, so OpenSSL's trial division rejects
+            # it at once when DH_check() does run.
+            n = 2 ** (bits - 1) + 1
+            while n % 3:
+                n += 2
+            return n
+
         g = b"\x00\x00\x00\x01\x02"
-        # Odd composites, so DH_check() fails fast when it does run:
-        # 2**9999 + 1 and 2**10000 + 5 are divisible by 3.
-        at_limit = DH.set_params(mpi(2**9999 + 1), g)
-        above_limit = DH.set_params(mpi(2**10000 + 5), g)
-        self.assertEqual(DH.CHECK_MAX_BITS, 10000)
+        limit = m2.OPENSSL_DH_MAX_MODULUS_BITS
+        self.assertEqual(DH.CHECK_MAX_BITS, limit)
+        self.assertGreaterEqual(limit, 2048)
+        at_limit = DH.set_params(mpi(odd_multiple_of_3(limit)), g)
+        above_limit = DH.set_params(mpi(odd_multiple_of_3(limit + 1)), g)
 
         self.assertTrue(at_limit.check_params() & m2.dh_check_p_not_prime)
         with mock.patch.object(m2, "dh_check") as native:
             for _ in range(2):
-                with self.assertRaisesRegex(DH.DHError, "10001 bits.*max_bits=10000"):
+                with self.assertRaisesRegex(
+                    DH.DHError, "%d bits.*max_bits=%d" % (limit + 1, limit)
+                ):
                     above_limit.check_params()
-            with self.assertRaisesRegex(DH.DHError, "max_bits=4096"):
-                at_limit.check_params(max_bits=4096)
+            with self.assertRaisesRegex(DH.DHError, "max_bits=1024"):
+                at_limit.check_params(max_bits=1024)
         native.assert_not_called()
-        for limit in (None, 10001, 32768):
+        for larger in (None, limit + 1, 32768):
             self.assertTrue(
-                above_limit.check_params(max_bits=limit) & m2.dh_check_p_not_prime
+                above_limit.check_params(max_bits=larger) & m2.dh_check_p_not_prime
             )
 
         params = DH.load_params("tests/dhparams.pem")

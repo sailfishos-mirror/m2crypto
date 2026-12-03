@@ -12,9 +12,10 @@ class DHError(Exception):
 
 
 #: Default limit for DH.check_params(): the largest modulus OpenSSL
-#: accepts for DH key generation and derivation
-#: (OPENSSL_DH_MAX_MODULUS_BITS).
-CHECK_MAX_BITS = 10000
+#: accepts for DH key generation and derivation, from the headers
+#: M2Crypto was built against (10000 unless OpenSSL was built with
+#: another OPENSSL_DH_MAX_MODULUS_BITS).
+CHECK_MAX_BITS = m2.OPENSSL_DH_MAX_MODULUS_BITS
 
 
 m2.dh_init(DHError)
@@ -65,10 +66,12 @@ class DH(object):
 
         :param max_bits: largest modulus to check. Larger parameters
                          raise DHError before any work is done. The
-                         default is CHECK_MAX_BITS (10000), the largest
-                         modulus OpenSSL accepts for key generation and
-                         derivation. Pass a larger value, or None for
-                         no M2Crypto limit, only for trusted input.
+                         default is CHECK_MAX_BITS, which is
+                         m2.OPENSSL_DH_MAX_MODULUS_BITS (normally
+                         10000): the largest modulus OpenSSL accepts
+                         for key generation and derivation. Pass a
+                         larger value, or None for no M2Crypto limit,
+                         only for trusted input.
 
         :raises DHError: if the parameters are unset, the modulus is
                          larger than ``max_bits``, or OpenSSL fails.

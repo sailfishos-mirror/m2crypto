@@ -7,7 +7,16 @@
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/dh.h>
+
+/* Largest modulus OpenSSL accepts for DH key generation and derivation.
+ * Defined by all supported OpenSSL releases (and overridable when OpenSSL
+ * is built); the fallback is OpenSSL's own default. */
+#ifndef OPENSSL_DH_MAX_MODULUS_BITS
+#define OPENSSL_DH_MAX_MODULUS_BITS 10000
+#endif
 %}
+
+%constant int OPENSSL_DH_MAX_MODULUS_BITS = OPENSSL_DH_MAX_MODULUS_BITS;
 
 %apply Pointer NONNULL { DH * };
 

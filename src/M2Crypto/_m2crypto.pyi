@@ -12,6 +12,7 @@ from M2Crypto import types as C
 
 # --- Constants ---
 
+OPENSSL_DH_MAX_MODULUS_BITS: int
 OPENSSL_VERSION_NUMBER: int
 bio_close: int
 bio_noclose: int

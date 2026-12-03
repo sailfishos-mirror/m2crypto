@@ -112,8 +112,10 @@ readers still return `None` on parse failure.
 
 `DH.check_params(max_bits=DH.CHECK_MAX_BITS)` raises `DHError` without
 calling OpenSSL when the modulus has more than `max_bits` bits. The
-default is 10000, the largest modulus OpenSSL accepts for DH key
-generation and derivation (`OPENSSL_DH_MAX_MODULUS_BITS`); OpenSSL 3
+default is `m2.OPENSSL_DH_MAX_MODULUS_BITS`, the largest modulus OpenSSL
+accepts for DH key generation and derivation, taken from the headers
+M2Crypto was built against (10000 unless OpenSSL was built with another
+value, and 10000 if the headers do not define it); OpenSSL 3
 already flags larger moduli as too large, but still tests them for
 primality. `max_bits=None` removes the M2Crypto limit, leaving only
 OpenSSL's refusal of moduli above 32768 bits. `max_bits` must be a

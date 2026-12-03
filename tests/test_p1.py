@@ -376,6 +376,50 @@ class TLSReadTests(unittest.TestCase):
             with self.subTest(ending=ending):
                 self._read_ending(ending)
 
+    def test_peer_fatal_alert(self):
+        # A TLS 1.3 client finishes its handshake before the server has
+        # checked it, so a server requiring a certificate sends its fatal
+        # certificate_required alert to the client's first read.
+        if not getattr(ssl, "HAS_TLSv1_3", False):
+            self.skipTest("the ssl module has no TLS 1.3")
+        server_sock, client_sock = socket.socketpair()
+        server_sock.settimeout(3)
+        client_sock.settimeout(3)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        # Python 3.6 has no minimum_version.
+        context.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1 | ssl.OP_NO_TLSv1_2
+        context.load_cert_chain("tests/server.pem")
+        context.load_verify_locations("tests/ca.pem")
+        context.verify_mode = ssl.CERT_REQUIRED
+        errors = []
+
+        def serve():
+            try:
+                context.wrap_socket(server_sock, server_side=True)
+            except ssl.SSLError as exc:
+                errors.append(exc)
+            finally:
+                server_sock.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        conn = SSL.Connection(SSL.Context(), client_sock)
+        try:
+            conn.setup_ssl()
+            conn.set_connect_state()
+            self.assertEqual(conn.connect_ssl(), 1)
+            with self.assertRaisesRegex(SSL.SSLError, "certificate required"):
+                conn.read()
+            self.assertEqual(m2.err_peek_error(), 0)
+            # OpenSSL reports later reads on the failed connection as
+            # SSL_ERROR_ZERO_RETURN, as the ssl module does; no further
+            # I/O is valid after a fatal error.
+        finally:
+            conn.close()
+            thread.join(4)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1)
+
     def _read_ending(self, ending):
         server_sock, client_sock = socket.socketpair()
         server_sock.settimeout(3)

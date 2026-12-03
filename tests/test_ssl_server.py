@@ -24,6 +24,25 @@ class RejectingSSLServer(SSL.ThreadingSSLServer):
         return False
 
 
+class RejectFirstSSLServer(SSL.ThreadingSSLServer):
+    daemon_threads = True
+    seen = 0
+
+    def verify_request(self, request, client_address):
+        self.seen += 1
+        return self.seen > 1
+
+
+def tls_client(address, timeout=3):
+    raw = socket.create_connection(address, timeout=timeout)
+    client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client_ctx.check_hostname = False
+    client_ctx.verify_mode = ssl.CERT_NONE
+    return client_ctx.wrap_socket(
+        raw, server_hostname="localhost", suppress_ragged_eofs=False
+    )
+
+
 class SSLServerTestCase(unittest.TestCase):
     def setUp(self):
         self.ctx = SSL.Context()
@@ -72,6 +91,62 @@ class SSLServerTestCase(unittest.TestCase):
         with client_ctx.wrap_socket(raw, server_hostname="localhost") as client:
             client.sendall(b"ping")
             self.assertEqual(client.recv(4), b"pong")
+
+    def start(self, server):
+        server.handle_error = lambda *args: None
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def test_client_after_rejected_request_is_served(self):
+        server = self.start(
+            RejectFirstSSLServer(
+                ("127.0.0.1", 0), PongHandler, self.ctx, handshake_timeout=1.0
+            )
+        )
+        rejected = tls_client(server.server_address)
+        self.addCleanup(rejected.close)
+        self.assertEqual(rejected.recv(1), b"")
+        # Closing the rejected client again is harmless.
+        rejected.close()
+        rejected.close()
+
+        for _ in range(2):
+            with tls_client(server.server_address) as client:
+                client.sendall(b"ping")
+                self.assertEqual(client.recv(4), b"pong")
+
+    def test_malformed_handshakes_do_not_stop_server(self):
+        server = self.start(
+            SSL.ThreadingSSLServer(
+                ("127.0.0.1", 0), PongHandler, self.ctx, handshake_timeout=1.0
+            )
+        )
+        for junk in (
+            b"GET / HTTP/1.0\r\n\r\n",
+            b"\x16\x03\x01\x00\x05hello",
+            b"\x16\x03\x01\xff\xff" + b"\x00" * 64,
+        ):
+            with self.subTest(junk=junk):
+                raw = socket.create_connection(server.server_address, timeout=3)
+                try:
+                    raw.sendall(junk)
+                    raw.shutdown(socket.SHUT_WR)
+                    # The server answers with an alert or closes; it must
+                    # not leave the connection open past its timeout.
+                    try:
+                        while raw.recv(4096):
+                            pass
+                    except ConnectionResetError:
+                        pass
+                finally:
+                    raw.close()
+                with tls_client(server.server_address) as client:
+                    client.sendall(b"ping")
+                    self.assertEqual(client.recv(4), b"pong")
 
     def test_close_does_not_wait_after_local_shutdown(self):
         server_sock, client_sock = socket.socketpair()

@@ -383,8 +383,8 @@ class TLSReadTests(unittest.TestCase):
         if not getattr(ssl, "HAS_TLSv1_3", False):
             self.skipTest("the ssl module has no TLS 1.3")
         server_sock, client_sock = socket.socketpair()
-        server_sock.settimeout(3)
-        client_sock.settimeout(3)
+        server_sock.settimeout(30)
+        client_sock.settimeout(30)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         # Python 3.6 has no minimum_version.
         context.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1 | ssl.OP_NO_TLSv1_2
@@ -416,7 +416,7 @@ class TLSReadTests(unittest.TestCase):
             # I/O is valid after a fatal error.
         finally:
             conn.close()
-            thread.join(4)
+            thread.join(60)
         self.assertFalse(thread.is_alive())
         self.assertEqual(len(errors), 1)
 

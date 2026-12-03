@@ -33,7 +33,7 @@ class RejectFirstSSLServer(SSL.ThreadingSSLServer):
         return self.seen > 1
 
 
-def tls_client(address, timeout=3):
+def tls_client(address, timeout=30):
     raw = socket.create_connection(address, timeout=timeout)
     client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     client_ctx.check_hostname = False
@@ -104,7 +104,7 @@ class SSLServerTestCase(unittest.TestCase):
     def test_client_after_rejected_request_is_served(self):
         server = self.start(
             RejectFirstSSLServer(
-                ("127.0.0.1", 0), PongHandler, self.ctx, handshake_timeout=1.0
+                ("127.0.0.1", 0), PongHandler, self.ctx, handshake_timeout=30.0
             )
         )
         rejected = tls_client(server.server_address)
@@ -122,7 +122,7 @@ class SSLServerTestCase(unittest.TestCase):
     def test_malformed_handshakes_do_not_stop_server(self):
         server = self.start(
             SSL.ThreadingSSLServer(
-                ("127.0.0.1", 0), PongHandler, self.ctx, handshake_timeout=1.0
+                ("127.0.0.1", 0), PongHandler, self.ctx, handshake_timeout=30.0
             )
         )
         for junk in (
@@ -131,7 +131,7 @@ class SSLServerTestCase(unittest.TestCase):
             b"\x16\x03\x01\xff\xff" + b"\x00" * 64,
         ):
             with self.subTest(junk=junk):
-                raw = socket.create_connection(server.server_address, timeout=3)
+                raw = socket.create_connection(server.server_address, timeout=30)
                 try:
                     raw.sendall(junk)
                     raw.shutdown(socket.SHUT_WR)

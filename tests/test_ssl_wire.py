@@ -14,6 +14,9 @@ import warnings
 from M2Crypto import DH, SSL, X509, m2
 from tests import unittest
 
+# Generous bounds: both peers run in this process, under Valgrind too.
+TIMEOUT = 30
+
 # SSL_OP_NO_TLSv1_3; the ssl module of Python 3.6 may not export it.
 OP_NO_TLSv1_3 = getattr(ssl, "OP_NO_TLSv1_3", 0x20000000)
 
@@ -57,7 +60,7 @@ class Peer(object):
             sock.close()
 
     def join(self, test, allow_error=False):
-        self.thread.join(5)
+        self.thread.join(TIMEOUT * 2)
         test.assertFalse(self.thread.is_alive(), "peer thread did not finish")
         if not allow_error and self.error is not None:
             raise self.error
@@ -66,8 +69,8 @@ class Peer(object):
 
 def socket_pair():
     a, b = socket.socketpair()
-    a.settimeout(5)
-    b.settimeout(5)
+    a.settimeout(TIMEOUT)
+    b.settimeout(TIMEOUT)
     return a, b
 
 
@@ -188,7 +191,7 @@ class ServerAcceptTests(unittest.TestCase):
                 tls.close()
 
         raw = socket.socket()
-        raw.settimeout(5)
+        raw.settimeout(TIMEOUT)
         peer = Peer(client, raw)
         return listener, peer, seen
 

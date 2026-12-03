@@ -33,6 +33,23 @@ class UtilTestCase(unittest.TestCase):
         self.assertEqual(m2.util_string_to_hex(view), b"ABCD")
         self.assertEqual(m2.util_string_to_hex(bytes(view)), b"ABCD")
 
+    def test_string_to_hex_invalid(self):
+        for data, error in (
+            (b"zz", util.UtilError),
+            (b"414", util.UtilError),
+            (b"41 42", util.UtilError),
+            (b"", util.UtilError),
+            # A NUL would end the native string early: "41" alone is valid.
+            (b"41\x004242", ValueError),
+            (b"4\x0041", ValueError),
+        ):
+            with self.subTest(data=data):
+                for _ in range(3):
+                    with self.assertRaises(error):
+                        m2.util_string_to_hex(data)
+                    self.assertEqual(m2.err_peek_error(), 0)
+        self.assertEqual(m2.util_string_to_hex(b"41:42"), b"AB")
+
     def test_time_t_bits(self):
         # Test m2.time_t_bits() returns valid values (32 or 64) and handles edge cases
         bit32 = m2.time_t_bits()

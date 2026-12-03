@@ -48,7 +48,13 @@ PyObject *util_string_to_hex(PyObject *blob) {
     if (m2_PyObject_GetBufferInt(blob, &buf, PyBUF_SIMPLE) == -1)
         return NULL;
 
-    /* string_to_hex() requires a NUL-terminated input string. */
+    /* string_to_hex() requires a NUL-terminated input string, and would
+     * silently stop at an embedded NUL. */
+    if (memchr(buf.buf, 0, (size_t)buf.len) != NULL) {
+        PyErr_SetString(PyExc_ValueError, "embedded NUL in hex string");
+        m2_PyBuffer_Release(blob, &buf);
+        return NULL;
+    }
     tmp = PyMem_Malloc((size_t)buf.len + 1);
     if (tmp == NULL) {
         PyErr_SetString(PyExc_MemoryError, "util_string_to_hex: tmp buffer");

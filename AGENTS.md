@@ -120,7 +120,11 @@ parse edited examples and test their dependency-independent parts.
     original entry; disabling its wrapper ownership leaks it.
 *   Network tests should use `tests/loopback.py` (stdlib TLS servers and a
     CONNECT proxy on 127.0.0.1). Mocked `HTTPConnection.connect` tests in
-    `test_ssl.py` do not show that proxying works.
+    `test_ssl.py` do not show that proxying works. Socket-pair tests
+    against an `ssl`-module peer are in `tests/test_ssl_wire.py`.
+*   After a fatal TLS alert only the read that receives it raises: OpenSSL
+    reports later reads as `SSL_ERROR_ZERO_RETURN`, so `read()` returns
+    `b""`, as the `ssl` module does. Do not assert on those later reads.
 *   Proxy environment variables affect urllib tests. Clear all of them, as
     `tests/test_proxy.py` does, or none: clearing only `no_proxy` sends
     localhost requests through the session's proxy.
@@ -157,6 +161,10 @@ parse edited examples and test their dependency-independent parts.
     its upstream, and an unqualified `git push` then targets it. Push review
     branches with explicit `refs/heads/source:refs/heads/target` refspecs
     and verify the destination first.
+*   In the agent sandbox SSH to codefloe.com is blocked; push to the HTTPS
+    URL (git takes credentials from `gt`). `gt pr create` then tries to
+    push over the SSH remote unless `refs/remotes/<remote>/<branch>`
+    exists, so fetch the pushed branch into that ref first.
 *   The Valgrind gate rejects memory errors, definite/indirect losses and
     incomplete logs. Classify reports before adding narrow dependency/runtime
     suppressions; never hide M2Crypto leaks just to make the job green.

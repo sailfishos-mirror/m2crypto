@@ -14,6 +14,19 @@ import threading
 from M2Crypto import DH, BIO, Rand, SSL, _m2crypto, m2
 from tests import unittest
 
+# 1024-bit X9.42 parameters with an explicit 160-bit subgroup order q,
+# generated with "openssl genpkey -genparam -algorithm DHX"; test use only.
+DHX_PARAMS = b"""-----BEGIN X9.42 DH PARAMETERS-----
+MIIBOwKBgQCLpSL/dIhbzO17j2ubFzaTJcEeytPMjezj33ESSzCERplEmLEC1uPr
+gV00kuYqd1YtchvTLeTRAKC141y8/dQSZqdQscHpiQIL5lTJcWGmhMrpzkYDJQ2f
+OB5oHafj4weRGxEK67+KTJ26wg6uE2ELrsM4ZolzZPZLjC/YpLpsywKBgHuGfgwQ
+Y1iQYhNO97wSOpCOmcmiKI3PrCLr0SwnNpGSfW7tjmrKzp2SrxP2DmlHB2ErdHrp
+iV3LkphMQ6+ZZOYF9fMUxkwnbAAp6RvAQddbMWEfUXFvxBnF/iAOlCROyKfPZr1r
+XjXD7Pw8xjGqKqz52GyHkHgXNufr06YyYuo1AhUA2db+6q/GQtTpTv847/o4+zvx
+0t8wGwMVAIlQcbNjFEZlvOErPtmmq/4LIsTbAgIDjw==
+-----END X9.42 DH PARAMETERS-----
+"""
+
 
 class DHTestCase(unittest.TestCase):
 
@@ -76,6 +89,31 @@ class DHTestCase(unittest.TestCase):
     def test_load_params(self):
         a = DH.load_params("tests/dhparams.pem")
         self.assertEqual(a.check_params(), 0)
+
+    def test_compute_key_explicit_q_subgroup(self):
+        # With an explicit q, an in-range peer value outside the order-q
+        # subgroup is rejected: y * (p - 1) has order 2q.
+        def mpi_int(mpi):
+            return int.from_bytes(mpi[4:], "big")
+
+        def int_mpi(n):
+            raw = n.to_bytes(n.bit_length() // 8 + 1, "big")
+            return len(raw).to_bytes(4, "big") + raw
+
+        bio = BIO.MemoryBuffer(DHX_PARAMS)
+        local = DH.load_params_bio(bio)
+        local.gen_key()
+        peer = DH.load_params_bio(BIO.MemoryBuffer(DHX_PARAMS))
+        peer.gen_key()
+        self.assertEqual(len(local.compute_key(peer.pub)), 128)
+
+        p = mpi_int(local.p)
+        outside = mpi_int(peer.pub) * (p - 1) % p
+        for value in (outside, p - 1, 1, 0, p):
+            for _ in range(2):
+                with self.assertRaises(DH.DHError):
+                    local.compute_key(int_mpi(value))
+                self.assertEqual(m2.err_peek_error(), 0)
 
     def test_compute_key_releases_malformed_mpi_buffer(self):
         dh = DH.load_params("tests/dhparams.pem")

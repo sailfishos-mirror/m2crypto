@@ -101,6 +101,57 @@ class CloseTests(unittest.TestCase):
             self.assertEqual(m2.err_peek_error(), 0)
 
 
+class StarttlsHostTests(unittest.TestCase):
+    """A STARTTLS upgrade to the wrong host fails before any data (#3)."""
+
+    def upgrade(self, expected_host):
+        """Return the client's exception (or None) and what the server got."""
+        server_sock, client_sock = socket_pair()
+
+        def serve(sock):
+            sock.sendall(b"220 ready\r\n")
+            with stdlib_server_context().wrap_socket(sock, server_side=True) as tls:
+                received = b""
+                try:
+                    while True:
+                        chunk = tls.recv(64)
+                        if not chunk:
+                            break
+                        received += chunk
+                except (OSError, ssl.SSLError):
+                    pass
+                return received
+
+        peer = Peer(serve, server_sock)
+        self.assertEqual(client_sock.recv(64), b"220 ready\r\n")
+        ctx = SSL.Context()
+        ctx.load_verify_locations("tests/ca.pem")
+        ctx.set_verify(SSL.verify_peer | SSL.verify_fail_if_no_peer_cert, 9)
+        conn = SSL.Connection(ctx, client_sock)
+        conn.set1_host(expected_host)
+        error = None
+        try:
+            conn.handshake_on_existing_socket()
+            conn.write(b"EHLO client\r\n")
+        except SSL.SSLError as exc:
+            error = exc
+        finally:
+            conn.close()
+        # The server's handshake fails too when the client rejects it.
+        received = peer.join(self, allow_error=error is not None)
+        return error, received
+
+    def test_expected_host(self):
+        self.assertEqual(self.upgrade("localhost"), (None, b"EHLO client\r\n"))
+
+    def test_wrong_host(self):
+        for _ in range(2):
+            error, received = self.upgrade("wrong.example")
+            self.assertIsInstance(error, SSL.SSLError)
+            self.assertIn(received, (b"", None))
+            self.assertEqual(m2.err_peek_error(), 0)
+
+
 class ServerAcceptTests(unittest.TestCase):
     """SSL.Connection.accept() runs the post-connection check (#9)."""
 

@@ -94,6 +94,16 @@ class SignerFailureTests(TestCase):
         with self.assertRaises(SMIME.PKCS7_Error):
             SMIME.PKCS7().get0_signers(X509.X509_Stack())
         self.assertEqual(Err.peek_error_code(), 0)
+        # A certificate-only bundle has certificates but no signers.
+        certs = X509.X509_Stack()
+        certs.push(X509.load_cert("tests/signer.pem"))
+        bundle = BIO.MemoryBuffer()
+        SMIME.create_degenerate(certs, bundle)
+        degenerate = SMIME.load_pkcs7_bio_der(bundle)
+        for _ in range(3):
+            with self.assertRaises(SMIME.PKCS7_Error):
+                degenerate.get0_signers(certs)
+            self.assertEqual(Err.peek_error_code(), 0)
         with BIO.MemoryBuffer(b"healthy") as bio:
             self.assertEqual(bio.read(), b"healthy")
 

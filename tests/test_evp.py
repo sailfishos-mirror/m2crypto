@@ -76,6 +76,19 @@ if not fips_mode and m2.OPENSSL_VERSION_NUMBER < 0x30000000:  # Disabled algorit
     ciphers += nonfips_ciphers
 
 
+# Generated with "openssl genpkey -algorithm ed448"; test use only.
+ED448_PRIVATE_PEM = b"""-----BEGIN PRIVATE KEY-----
+MEcCAQAwBQYDK2VxBDsEOfIwK1yycHPT5F7QOks90zMF06KSfJPENCsyFNIhdKAK
+v3GgyL+5QLcZxGpwjpsTfCqqEXQ0MNJTUw==
+-----END PRIVATE KEY-----
+"""
+ED448_PUBLIC_PEM = b"""-----BEGIN PUBLIC KEY-----
+MEMwBQYDK2VxAzoAbX9Ui2HV7cdW3pXLeoY+QFUPZiwmRbZt27uB0fqAXA+F3At2
+HnI3fTDhM4taRYy/U144Do3/C3AA
+-----END PUBLIC KEY-----
+"""
+
+
 class EVPTestCase(unittest.TestCase):
     def _gen_callback(self, *args):
         pass
@@ -389,13 +402,17 @@ class EVPTestCase(unittest.TestCase):
             b"MBwwFAYHKoZIzjgEATAJAgEXAgELAgEEAwQAAgH+\n"
             b"-----END PUBLIC KEY-----\n"
         )
-        try:
-            mod = pkey.get_modulus()
-        except EVP.EVPError:
-            pass
-        else:
-            # Older OpenSSL keeps the legacy key and prints the value.
-            self.assertEqual(mod, b"-2")
+        # Whether the legacy export succeeds differs between OpenSSL
+        # releases (3.0 refuses, 3.5 accepts); either way the result is
+        # a clean exception or the value, never a crash or stale error.
+        for _ in range(3):
+            try:
+                mod = pkey.get_modulus()
+            except EVP.EVPError as err:
+                self.assertNotIsInstance(err, SystemError)
+            else:
+                self.assertEqual(mod, b"-2")
+            self.assertEqual(m2.err_peek_error(), 0)
 
     def test_verify_final(self):
         from M2Crypto import X509
@@ -474,6 +491,39 @@ class EVPTestCase(unittest.TestCase):
         pkey.digest_verify_init()
         with self.assertRaises(EVP.EVPError):
             pkey.digest_verify_final(b"\0" * 64)
+
+    def test_ed448_digest_sign_verify(self):
+        # Ed448 takes the same one-shot EdDSA path as Ed25519.
+        try:
+            priv = EVP.load_key_string(ED448_PRIVATE_PEM)
+        except EVP.EVPError:
+            self.skipTest("Ed448 is not available")
+        priv.reset_context(None)
+        priv.digest_sign_init()
+        sig = priv.digest_sign(b"test  message")
+        self.assertEqual(len(sig), 114)
+
+        pub = EVP.load_key_string_pubkey(ED448_PUBLIC_PEM)
+        pub.reset_context(None)
+        pub.digest_verify_init()
+        self.assertEqual(pub.digest_verify(sig, b"test  message"), 1)
+        self.assertEqual(pub.digest_verify(sig, b"test  message  not"), 0)
+
+        # The default digest context cannot be initialised, and the
+        # streaming final calls are refused.
+        with self.assertRaises(EVP.EVPError):
+            EVP.load_key_string(ED448_PRIVATE_PEM).digest_sign_init()
+        with self.assertRaises(EVP.EVPError):
+            EVP.load_key_string_pubkey(ED448_PUBLIC_PEM).digest_verify_init()
+        priv.reset_context(None)
+        priv.digest_sign_init()
+        with self.assertRaises(EVP.EVPError):
+            priv.digest_sign_final()
+        pub.reset_context(None)
+        pub.digest_verify_init()
+        with self.assertRaises(EVP.EVPError):
+            pub.digest_verify_final(b"\0" * 114)
+        self.assertEqual(m2.err_peek_error(), 0)
 
     @unittest.skipIf(m2.OPENSSL_NO_EC != 0, "Relies on support for EC")
     def test_digest_verify_final(self):
@@ -1127,6 +1177,12 @@ class CipherTestCase(unittest.TestCase):
                 EVP.Cipher("aes_128_gcm", key, iv[:11], op)
             with self.assertRaises(EVP.EVPError):
                 EVP.Cipher("aes_128_cbc", b"pw", iv, op, 1, "sha256", b"salt")
+            # Variable-length ciphers get the same minimum: OpenSSL would
+            # read the default key length from a shorter buffer.
+            for alg in ("bf_cbc", "cast5_cbc", "rc4"):
+                if hasattr(m2, alg):
+                    with self.assertRaises(EVP.EVPError):
+                        EVP.Cipher(alg, key[:5], iv[:8], op)
             # ECB takes no IV, and an empty salt means no salt.
             EVP.Cipher("aes_128_ecb", key, b"", op)
             EVP.Cipher("aes_128_cbc", b"pw", iv, op, 1, "sha256", b"")

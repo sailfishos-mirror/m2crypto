@@ -141,6 +141,17 @@ class CipherStreamTestCase(unittest.TestCase):
                 cf.close()
                 self.assertEqual(m2.err_peek_error(), 0)
 
+        # A wrong key fails the padding check on flush(), not silently.
+        # (These fixed inputs are known to give bad padding.)
+        for wrong_key in (16 * b"K", 16 * b"j"):
+            cf = BIO.CipherStream(BIO.MemoryBuffer())
+            cf.set_cipher("aes_128_cbc", wrong_key, iv, 0)
+            cf.write(ciphertext)
+            with self.assertRaises(BIO.BIOError):
+                cf.flush()
+            cf.close()
+            self.assertEqual(m2.err_peek_error(), 0)
+
         mem = BIO.MemoryBuffer()
         cf = BIO.CipherStream(mem)
         cf.set_cipher("aes_128_cbc", key, iv, 0)

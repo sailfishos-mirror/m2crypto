@@ -11,7 +11,19 @@ import gc
 import weakref
 import time
 
-from M2Crypto import BIO, DH, EC, EVP, SSL, X509, ftpslib, httpslib, m2, m2urllib2
+from M2Crypto import (
+    ASN1,
+    BIO,
+    DH,
+    EC,
+    EVP,
+    SSL,
+    X509,
+    ftpslib,
+    httpslib,
+    m2,
+    m2urllib2,
+)
 from tests import loopback, unittest
 
 
@@ -23,6 +35,24 @@ class X509VerificationTests(unittest.TestCase):
         key = EVP.load_key_pubkey("tests/ec.pub.pem")
         with self.assertRaises(X509.X509Error):
             cert.verify(key)
+
+    def test_wrong_native_key_type_request_and_crl(self):
+        key = EVP.load_key_pubkey("tests/ec.pub.pem")
+        rsa = EVP.load_key("tests/rsa.priv.pem")
+        request = X509.Request()
+        request.set_pubkey(rsa)
+        request.sign(rsa, "sha256")
+        crl = X509.load_crl("tests/crl_data/certs/revoking_crl.pem")
+        ca_key = X509.load_cert("tests/crl_data/certs/revoking_ca.pem").get_pubkey()
+        for _ in range(2):
+            with self.assertRaises(X509.X509Error):
+                request.verify(key)
+            self.assertEqual(m2.err_peek_error(), 0)
+            with self.assertRaises(X509.X509Error):
+                crl.verify(key)
+            self.assertEqual(m2.err_peek_error(), 0)
+        self.assertEqual(request.verify(rsa), 1)
+        self.assertEqual(crl.verify(ca_key), 1)
 
     def test_native_results(self):
         obj, key = mock.Mock(), mock.Mock()
@@ -190,6 +220,34 @@ class TextPolicyTests(unittest.TestCase):
                     call()
         finally:
             conn.close()
+
+    def test_nul_getters_and_issuance(self):
+        # Entry data is set with its length, so a NUL is kept rather than
+        # truncating the name, and getters and issued certificates show
+        # the whole value.
+        pkey = EVP.load_key("tests/rsa.priv.pem")
+        name = X509.X509_Name()
+        name.CN = "placeholder"
+        self.assertEqual(name[0].set_data(b"bank\x00.customer"), 1)
+        self.assertEqual(name.CN, "bank\x00.customer")
+        self.assertEqual(name.as_text(), "CN=bank\\x00.customer")
+
+        cert = X509.X509()
+        cert.set_serial_number(1)
+        cert.set_subject(name)
+        cert.set_issuer(name)
+        cert.set_pubkey(pkey)
+        for setter, when in ((cert.set_not_before, 0), (cert.set_not_after, 3600)):
+            asn1_time = ASN1.ASN1_TIME()
+            asn1_time.set_time(when)
+            setter(asn1_time)
+        cert.sign(pkey, "sha256")
+        decoded = X509.load_cert_der_string(cert.as_der())
+        for view in (decoded.get_subject(), decoded.get_issuer()):
+            self.assertEqual(view.CN, "bank\x00.customer")
+            self.assertEqual(view.as_der(), name.as_der())
+        # The truncated name does not match the certificate.
+        self.assertEqual(m2.x509_check_host(decoded.x509, "bank", 0), 0)
 
 
 class SSLOptionTests(unittest.TestCase):
@@ -424,6 +482,83 @@ class CallbackIsolationTests(unittest.TestCase):
                 callback_context.get_error()
         self.assertTrue(saved_certs)
         self.assertIsNotNone(saved_certs[0].get_subject())
+
+    def test_store_context_invalidated_after_failing_callbacks(self):
+        # Contexts kept by a rejecting or raising callback are invalidated
+        # just like those kept by an accepting one.
+        failure = RuntimeError("callback failed")
+        for outcome in ("reject", "raise"):
+            with self.subTest(outcome=outcome):
+                store = X509.X509_Store()
+                saved = []
+
+                def keep(ok, context):
+                    saved.append(context)
+                    if outcome == "raise":
+                        raise failure
+                    return 0
+
+                store.set_verify_cb(keep)
+                verification = X509.X509_Store_Context()
+                verification.init(store, X509.load_cert("tests/x509.pem"))
+                if outcome == "raise":
+                    with self.assertRaises(RuntimeError) as cm:
+                        verification.verify_cert()
+                    self.assertIs(cm.exception, failure)
+                else:
+                    self.assertEqual(verification.verify_cert(), 0)
+                self.assertTrue(saved)
+                for context in saved:
+                    with self.assertRaises(X509.X509Error):
+                        context.get_current_cert()
+                self.assertEqual(m2.err_peek_error(), 0)
+
+    def test_store_context_reinit_and_destruction_order(self):
+        def store_with(ca_file):
+            store = X509.X509_Store()
+            store.add_x509(X509.load_cert(ca_file))
+            return store
+
+        # Re-initialising drops the first owners and keeps the new ones.
+        context = X509.X509_Store_Context()
+        first_store = store_with("tests/crl_data/certs/revoking_ca.pem")
+        first_cert = X509.load_cert("tests/x509.pem")
+        first_refs = (weakref.ref(first_store), weakref.ref(first_cert))
+        context.init(first_store, first_cert)
+        self.assertEqual(context.verify_cert(), 0)
+        context.init(store_with("tests/ca.pem"), X509.load_cert("tests/x509.pem"))
+        del first_store, first_cert
+        gc.collect()
+        self.assertEqual([ref() for ref in first_refs], [None, None])
+        self.assertEqual(context.verify_cert(), 1)
+
+        # A failed verification also keeps its arguments alive.
+        context.init(
+            store_with("tests/ca.pem"),
+            X509.load_cert("tests/crl_data/certs/revoking_ca.pem"),
+        )
+        gc.collect()
+        self.assertEqual(context.verify_cert(), 0)
+
+        # Context released first, then its arguments, and the reverse.
+        for context_first in (True, False):
+            store = store_with("tests/ca.pem")
+            cert = X509.load_cert("tests/x509.pem")
+            context = X509.X509_Store_Context()
+            context.init(store, cert)
+            self.assertEqual(context.verify_cert(), 1)
+            if context_first:
+                del context
+                gc.collect()
+                self.assertEqual(cert.verify(cert.get_pubkey()), 0)
+                del store, cert
+            else:
+                del store, cert
+                gc.collect()
+                self.assertEqual(context.get1_chain()[0].get_subject().CN, "X509")
+                del context
+            gc.collect()
+        self.assertEqual(m2.err_peek_error(), 0)
 
     def test_borrowed_store_policy_lives_with_context(self):
         ctx = SSL.Context()

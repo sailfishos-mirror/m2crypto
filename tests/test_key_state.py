@@ -6,7 +6,19 @@ import subprocess
 import sys
 import tempfile
 
-from M2Crypto import BIO, DH, DSA, EC, httpslib, m2, m2urllib2, m2xmlrpclib, util
+from M2Crypto import (
+    BIO,
+    DH,
+    DSA,
+    EC,
+    EVP,
+    RSA,
+    httpslib,
+    m2,
+    m2urllib2,
+    m2xmlrpclib,
+    util,
+)
 from tests import unittest
 
 
@@ -232,6 +244,40 @@ class KeyStateCases(unittest.TestCase):
                 )
                 restored = loader(bio, callback=lambda *a: b"pw")
                 self.assertEqual(restored.check_key(), 1)
+
+
+@unittest.skipUnless(os.name == "posix", "Relies on POSIX file modes")
+class PrivateKeyFileModeTests(unittest.TestCase):
+    """Every private-key saver creates its file without group or other access."""
+
+    def test_new_files_are_private(self):
+        rsa = RSA.load_key("tests/rsa.priv.pem")
+        dsa = DSA.load_key("tests/dsa.priv.pem")
+        ec = EC.load_key("tests/ec.priv.pem")
+        pkey = EVP.load_key("tests/rsa.priv.pem")
+        password = lambda *args: b"pw"
+        savers = (
+            ("rsa-pem", lambda path: rsa.save_key(path, cipher=None)),
+            ("rsa-pem-encrypted", lambda path: rsa.save_key(path, callback=password)),
+            ("rsa-der", rsa.save_key_der),
+            ("dsa-pem", lambda path: dsa.save_key(path, cipher=None)),
+            ("dsa-pem-encrypted", lambda path: dsa.save_key(path, callback=password)),
+            ("ec-pem", lambda path: ec.save_key(path, cipher=None)),
+            ("ec-pem-encrypted", lambda path: ec.save_key(path, callback=password)),
+            ("evp-pem", lambda path: pkey.save_key(path, cipher=None)),
+            ("evp-pem-encrypted", lambda path: pkey.save_key(path, callback=password)),
+        )
+        old_umask = os.umask(0o022)
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                for name, save in savers:
+                    with self.subTest(saver=name):
+                        path = os.path.join(tmpdir, name)
+                        self.assertEqual(save(path), 1)
+                        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+                        self.assertGreater(os.path.getsize(path), 0)
+        finally:
+            os.umask(old_umask)
 
 
 class KeyStateInterpreterTests(unittest.TestCase):

@@ -97,6 +97,29 @@ class AESTestCase(unittest.TestCase):
 
         self.assertEqual(padded, observed)
 
+    def test_known_answers(self):
+        # FIPS-197 Appendix C: every key size, one block each way.
+        plaintext = bytes.fromhex("00112233445566778899aabbccddeeff")
+        vectors = (
+            (128, "69c4e0d86a7b0430d8cdb78070b4c55a"),
+            (192, "dda97ca4864cdfe06eaf70a0ec0d7191"),
+            (256, "8ea2b7ca516745bfeafc49904b496089"),
+        )
+        for bits, expected in vectors:
+            with self.subTest(bits=bits):
+                key_bytes = bytes(range(bits // 8))
+                ciphertext = bytes.fromhex(expected)
+                for op, data, result in (
+                    (0, plaintext, ciphertext),
+                    (1, ciphertext, plaintext),
+                ):
+                    key = m2.aes_new()
+                    try:
+                        m2.AES_set_key(key, key_bytes, bits, op)
+                        self.assertEqual(m2.AES_crypt(key, data, len(data), op), result)
+                    finally:
+                        m2.AES_free(key)
+
     def test_crypt_not_one_block(self):
         block = b"zezulicka       "
         for op in (0, 1):

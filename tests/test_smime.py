@@ -7,6 +7,7 @@ Copyright (C) 2006 Open Source Applications Foundation. All Rights Reserved.
 
 import base64
 import os.path
+import tempfile
 
 from M2Crypto import BIO, EVP, Rand, SMIME, X509, m2
 from tests import unittest
@@ -201,6 +202,21 @@ class SMIMETestCase(unittest.TestCase):
                 s.write(out, p7, BIO.MemoryBuffer(self.cleartext))
             self.assertEqual(len(out), 0)
             self.assertEqual(out.write(b"still writable"), 14)
+
+        # A file BIO takes the same check and gets nothing written.
+        fd, path = tempfile.mkstemp()
+        os.close(fd)
+        try:
+            for p7 in (opaque, loaded, enveloped):
+                with BIO.openfile(path, "wb") as out:
+                    with self.assertRaises(SMIME.SMIME_Error):
+                        s.write(out, p7, BIO.MemoryBuffer(self.cleartext))
+                    self.assertEqual(out.write(b"still writable"), 14)
+                with open(path, "rb") as f:
+                    self.assertEqual(f.read(), b"still writable")
+            self.assertEqual(m2.err_peek_error(), 0)
+        finally:
+            os.remove(path)
 
         # a detached signature still round-trips
         out = BIO.MemoryBuffer()

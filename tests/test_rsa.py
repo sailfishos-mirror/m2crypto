@@ -365,6 +365,25 @@ class RSATestCase(unittest.TestCase):
                 0,
             )
 
+    def test_rsassa_pss_bad_digest_length_all_digests(self):
+        """
+        Testing that the digest length check is not specific to SHA-256
+        """
+        rsa = RSA.load_key(self.privkey)
+        rsa2 = RSA.load_pub_key(self.pubkey)
+        for algo in ("sha1", "sha384", "sha512"):
+            with self.subTest(algo=algo):
+                digest = hashlib.new(algo, b"This is the message string").digest()
+                signature = rsa.sign_rsassa_pss(digest, algo, 20)
+                self.assertEqual(rsa2.verify_rsassa_pss(digest, signature, algo, 20), 1)
+                for bad_digest in (digest + b"x", digest[:-1], b""):
+                    self.assertEqual(
+                        rsa2.verify_rsassa_pss(bad_digest, signature, algo, 20), 0
+                    )
+                    with self.assertRaises(RSA.RSAError):
+                        rsa.sign_rsassa_pss(bad_digest, algo, 20)
+                self.assertEqual(m2.err_peek_error(), 0)
+
     def test_sign_bad_method(self):
         """
         Testing calling sign with an unsupported message digest algorithm

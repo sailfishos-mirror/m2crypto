@@ -36,6 +36,23 @@ class DHTestCase(unittest.TestCase):
             conn.close()
             ctx.close()
 
+    def test_set_params_invalid_g_mpi(self):
+        # A valid p reaches the separate conversion of g, again with a
+        # stale OpenSSL error queued.
+        p = DH.load_params("tests/dhparams.pem").p
+        ctx = SSL.Context()
+        conn = SSL.Connection(ctx)
+        try:
+            self.assertEqual(m2.ssl_shutdown(conn.ssl), -1)
+            for _ in range(3):
+                with self.assertRaises(DH.DHError) as cm:
+                    DH.set_params(p, b"\x00")
+                self.assertNotIsInstance(cm.exception, SystemError)
+                self.assertEqual(m2.err_peek_error(), 0)
+        finally:
+            conn.close()
+            ctx.close()
+
     def test_init_junk(self):
         with self.assertRaises(TypeError):
             DH.DH("junk")

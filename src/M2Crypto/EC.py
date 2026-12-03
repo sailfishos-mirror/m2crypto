@@ -242,6 +242,10 @@ class EC(object):
                          to acquire a passphrase with which to protect
                          the key.  The default is
                          util.passphrase_callback.
+
+        A new file is created with mode 0600; an existing file keeps its
+        permissions and a symbolic link is followed. See "Private-key
+        files" in doc/api-contract-changes.md.
         """
         m2.ec_key_require_private_key(self.ec)
         with BIO.openfile(file, "wb", private=True) as bio:

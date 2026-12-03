@@ -150,6 +150,10 @@ class DSA:
         :param cipher:   name of symmetric key algorithm and mode
                          to encrypt the private key.
         :return:         1 (true) if successful
+
+        A new file is created with mode 0600; an existing file keeps its
+        permissions and a symbolic link is followed. See "Private-key
+        files" in doc/api-contract-changes.md.
         """
         m2.dsa_require_priv_key(self.dsa)
         with BIO.openfile(filename, "wb", private=True) as bio:

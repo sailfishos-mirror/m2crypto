@@ -348,6 +348,28 @@ reference. `finish()` without such a reference returns 0 and does not
 release the wrapper's structural reference. Raw ENGINE bindings retain
 OpenSSL's reference-counting contract.
 
+## Private-key files
+
+`RSA.save_key()`, `RSA.save_key_der()`, `DSA.save_key()`,
+`EC.save_key()` and `EVP.PKey.save_key()` open their file with
+`BIO.openfile(..., private=True)`. A file that does not exist yet is
+created with mode 0600, further restricted by the umask, so a newly
+saved key is never readable by the group or by others.
+
+An existing file is truncated and rewritten in place. It keeps its
+permissions, owner and group, so saving over a world-readable file
+leaves the new key world-readable. If the path is a symbolic link, the
+link is followed and its target is overwritten. This behaviour is kept
+for compatibility: replacing the file would break hard links, ACLs,
+SELinux labels and files deliberately shared with a service account.
+
+To be sure of owner-only access, save into a directory that only the
+owner can write to, and either remove an existing file first or check
+its mode afterwards with `os.stat()`. Do not save private keys into a
+directory where other users can create files, such as `/tmp`, because
+a planted symbolic link would redirect the key. Public-key savers are
+not affected and create files with the usual umask-based mode.
+
 ## Untrusted text
 
 Certificate diagnostic printers escape undecodable bytes and handle

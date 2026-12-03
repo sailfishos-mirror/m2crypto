@@ -321,8 +321,12 @@ def openfile(
 ) -> File:
     """Open a file and wrap it in a BIO.
 
-    If ``private`` is true, a newly created file has mode 0600. The mode
-    of an existing file is left unchanged.
+    If ``private`` is true, a newly created file has mode 0600 (further
+    restricted by the umask). An existing file is truncated in place and
+    keeps its mode, owner and group, and a symbolic link at ``filename``
+    is followed. Remove an existing file first, or check its mode, when
+    owner-only access matters; see "Private-key files" in
+    doc/api-contract-changes.md.
     """
     try:
         f = open(filename, mode, opener=_private_opener if private else None)

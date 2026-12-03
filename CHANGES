@@ -209,7 +209,8 @@ Unreleased
   contain PINs or other credentials.
 
 - Create newly saved private-key files with owner-only permissions.
-  Existing files keep their current permissions.
+  Existing files keep their current permissions and ownership, and a
+  symbolic link is followed; see doc/api-contract-changes.md.
 
 - Honour urllib HTTPS request timeouts during connection setup and TLS
   handshakes instead of allowing a silent server to block indefinitely.

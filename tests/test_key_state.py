@@ -279,6 +279,27 @@ class PrivateKeyFileModeTests(unittest.TestCase):
         finally:
             os.umask(old_umask)
 
+    def test_existing_files_and_symlinks_are_kept(self):
+        # The documented compatibility contract: an existing file keeps
+        # its mode, and a symbolic link is followed to its target.
+        rsa = RSA.load_key("tests/rsa.priv.pem")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            existing = os.path.join(tmpdir, "existing.pem")
+            with open(existing, "wb"):
+                pass
+            os.chmod(existing, 0o644)
+            self.assertEqual(rsa.save_key(existing, cipher=None), 1)
+            self.assertEqual(os.stat(existing).st_mode & 0o777, 0o644)
+
+            target = os.path.join(tmpdir, "target.pem")
+            link = os.path.join(tmpdir, "link.pem")
+            os.symlink(target, link)
+            self.assertEqual(rsa.save_key(link, cipher=None), 1)
+            self.assertTrue(os.path.islink(link))
+            self.assertEqual(os.stat(target).st_mode & 0o777, 0o600)
+            with open(target, "rb") as source:
+                self.assertIn(b"PRIVATE KEY", source.read())
+
 
 class KeyStateInterpreterTests(unittest.TestCase):
     def test_normal_and_optimised_children(self):

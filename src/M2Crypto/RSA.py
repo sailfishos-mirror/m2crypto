@@ -128,6 +128,10 @@ class RSA(object):
                          to acquire a passphrase with which to protect
                          the key.  The default is
                          util.passphrase_callback.
+
+        A new file is created with mode 0600; an existing file keeps its
+        permissions and a symbolic link is followed. See "Private-key
+        files" in doc/api-contract-changes.md.
         """
         with BIO.openfile(file, "wb", private=True) as bio:
             return self.save_key_bio(bio, cipher, callback)
@@ -161,6 +165,10 @@ class RSA(object):
         Save the key pair to a file in DER format.
 
         :param file: Filename to save key to
+
+        A new file is created with mode 0600; an existing file keeps its
+        permissions and a symbolic link is followed. See "Private-key
+        files" in doc/api-contract-changes.md.
         """
         with BIO.openfile(file, "wb", private=True) as bio:
             return self.save_key_der_bio(bio)

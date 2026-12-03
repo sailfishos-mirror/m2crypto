@@ -136,7 +136,11 @@ class Connection:
             m2.ssl_is_init_finished(self.ssl)
             and not m2.ssl_get_shutdown(self.ssl) & m2.SSL_SENT_SHUTDOWN
         ):
-            m2.ssl_shutdown(self.ssl)
+            if m2.ssl_shutdown(self.ssl) < 0:
+                # Sending close_notify fails when the peer has gone (EPIPE).
+                # close() does not report it, so it must not stay queued
+                # for the next unrelated operation.
+                m2.err_clear_error()
         if freeBio:
             self._free_bio()
 

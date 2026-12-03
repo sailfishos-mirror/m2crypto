@@ -108,6 +108,37 @@ call while the constructor appeared to succeed.
 `AssertionError`, so the check also holds under `python -O`. The raw PEM
 readers still return `None` on parse failure.
 
+## DH parameter checks
+
+`DH.check_params(max_bits=DH.CHECK_MAX_BITS)` raises `DHError` without
+calling OpenSSL when the modulus has more than `max_bits` bits. The
+default is 10000, the largest modulus OpenSSL accepts for DH key
+generation and derivation (`OPENSSL_DH_MAX_MODULUS_BITS`); OpenSSL 3
+already flags larger moduli as too large, but still tests them for
+primality. `max_bits=None` removes the M2Crypto limit, leaving only
+OpenSSL's refusal of moduli above 32768 bits. `max_bits` must be a
+positive integer or `None`.
+
+Unless the parameters are a known named group, which OpenSSL checks
+instantly, `DH_check()` tests p (and q) for primality. The cost grows
+roughly with the cube of the modulus size. Measured on one core with
+OpenSSL 3.5:
+
+| Modulus | `check_params()` |
+|---:|---:|
+| 2048 bits | 0.3 s |
+| 4096 bits | 4.3 s |
+| 8192 bits | 37 s |
+| 10000 bits | about 1 minute (estimated) |
+| 23209 bits | over 11 minutes (scanner report) |
+| 32768 bits | 30 to 40 minutes (estimated) |
+
+The GIL is released, so other threads keep running, but the call cannot
+be interrupted or timed out from Python. For parameters from an
+untrusted peer, pass the smallest `max_bits` the application needs
+(for example 4096), prefer named groups, or run the check in a separate
+process with a timeout. The raw `m2.dh_check()` binding has no limit.
+
 ## Providers
 
 `Provider.load_key()`, `load_certificate()`, provider construction and

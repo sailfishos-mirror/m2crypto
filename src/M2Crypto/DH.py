@@ -11,6 +11,12 @@ class DHError(Exception):
     pass
 
 
+#: Default limit for DH.check_params(): the largest modulus OpenSSL
+#: accepts for DH key generation and derivation
+#: (OPENSSL_DH_MAX_MODULUS_BITS).
+CHECK_MAX_BITS = 10000
+
+
 m2.dh_init(DHError)
 
 
@@ -51,7 +57,48 @@ class DH(object):
     def _ptr(self):
         return self.dh
 
-    def check_params(self) -> int:
+    def check_params(self, max_bits: Optional[int] = CHECK_MAX_BITS) -> int:
+        """Validate the parameters with OpenSSL's DH_check().
+
+        :return: 0 if the parameters are valid, otherwise a combination
+                 of the ``m2.dh_check_*`` flags.
+
+        :param max_bits: largest modulus to check. Larger parameters
+                         raise DHError before any work is done. The
+                         default is CHECK_MAX_BITS (10000), the largest
+                         modulus OpenSSL accepts for key generation and
+                         derivation. Pass a larger value, or None for
+                         no M2Crypto limit, only for trusted input.
+
+        :raises DHError: if the parameters are unset, the modulus is
+                         larger than ``max_bits``, or OpenSSL fails.
+
+        For parameters that are not a known named group, DH_check() tests
+        the primality of p (and q), which costs roughly the cube of the
+        modulus size: about 0.3 s for 2048 bits, 4 s for 4096 bits, 37 s
+        for 8192 bits and over ten minutes for 23000 bits on one current
+        core. Other Python threads keep running, but the call cannot be
+        interrupted. For untrusted parameters set a limit no larger than
+        you need, prefer named groups (checked instantly), or run the
+        check in a separate process with a timeout. OpenSSL itself
+        refuses moduli above 32768 bits.
+        """
+        if max_bits is not None:
+            if isinstance(max_bits, bool) or not isinstance(max_bits, int):
+                raise TypeError("max_bits must be an int or None")
+            if max_bits < 1:
+                raise ValueError("max_bits must be positive")
+            try:
+                p = m2.dh_get_p(self.dh)
+            except DHError:
+                p = None  # dh_check() reports the unset parameters
+            if p is not None:
+                bits = int.from_bytes(p[4:], "big").bit_length()
+                if bits > max_bits:
+                    raise DHError(
+                        "DH modulus has %d bits, more than max_bits=%d; "
+                        "checking it can take minutes or longer" % (bits, max_bits)
+                    )
         return m2.dh_check(self.dh)
 
     def gen_key(self) -> None:

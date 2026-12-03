@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import threading
+from unittest import mock
 
 from M2Crypto import DH, BIO, Rand, SSL, _m2crypto, m2
 from tests import unittest
@@ -239,6 +240,52 @@ class DHTestCase(unittest.TestCase):
             with self.assertRaises(DH.DHError):
                 dh.compute_key(b"\x00\x00\x00\x01\x02")
             self.assertEqual(m2.err_peek_error(), 0)
+
+    def test_check_params_max_bits(self):
+        def mpi(n):
+            raw = n.to_bytes(n.bit_length() // 8 + 1, "big")
+            return len(raw).to_bytes(4, "big") + raw
+
+        g = b"\x00\x00\x00\x01\x02"
+        # Odd composites, so DH_check() fails fast when it does run:
+        # 2**9999 + 1 and 2**10000 + 5 are divisible by 3.
+        at_limit = DH.set_params(mpi(2**9999 + 1), g)
+        above_limit = DH.set_params(mpi(2**10000 + 5), g)
+        self.assertEqual(DH.CHECK_MAX_BITS, 10000)
+
+        self.assertTrue(at_limit.check_params() & m2.dh_check_p_not_prime)
+        with mock.patch.object(m2, "dh_check") as native:
+            for _ in range(2):
+                with self.assertRaisesRegex(DH.DHError, "10001 bits.*max_bits=10000"):
+                    above_limit.check_params()
+            with self.assertRaisesRegex(DH.DHError, "max_bits=4096"):
+                at_limit.check_params(max_bits=4096)
+        native.assert_not_called()
+        for limit in (None, 10001, 32768):
+            self.assertTrue(
+                above_limit.check_params(max_bits=limit) & m2.dh_check_p_not_prime
+            )
+
+        params = DH.load_params("tests/dhparams.pem")
+        self.assertEqual(params.check_params(max_bits=1024), 0)
+        with self.assertRaises(DH.DHError):
+            params.check_params(max_bits=1023)
+
+        for bad, error in (
+            (0, ValueError),
+            (-1, ValueError),
+            ("10", TypeError),
+            (1.5, TypeError),
+            (True, TypeError),
+        ):
+            with self.assertRaises(error):
+                params.check_params(max_bits=bad)
+
+        unset = DH.DH(m2.dh_new(), 1)
+        for limit in (DH.CHECK_MAX_BITS, None):
+            with self.assertRaisesRegex(DH.DHError, "parameters are unset"):
+                unset.check_params(max_bits=limit)
+        self.assertEqual(m2.err_peek_error(), 0)
 
     def test_check_params_releases_gil(self):
         """Run the GIL probe in an isolated, uninstrumented interpreter."""

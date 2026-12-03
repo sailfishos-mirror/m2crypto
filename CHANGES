@@ -182,6 +182,13 @@ Unreleased
 - Release the Python GIL while OpenSSL validates Diffie-Hellman
   parameters, so large groups do not block unrelated Python threads.
 
+- DH.check_params() refuses moduli larger than its new max_bits
+  argument with DHError before doing any work. The default,
+  DH.CHECK_MAX_BITS = 10000, is the largest modulus OpenSSL accepts for
+  key generation and derivation; checking an 8192-bit prime already
+  takes over half a minute. Pass a larger value, or None, to check
+  trusted larger parameters.
+
 - Reject invalid AES key and block lengths before calling fixed-size
   OpenSSL AES primitives.
 

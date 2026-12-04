@@ -2,6 +2,7 @@
 
 """Tests for M2Crypto SSL server shutdown behaviour."""
 
+import errno
 import socket
 import ssl
 import threading
@@ -133,15 +134,21 @@ class SSLServerTestCase(unittest.TestCase):
             with self.subTest(junk=junk):
                 raw = socket.create_connection(server.server_address, timeout=30)
                 try:
-                    raw.sendall(junk)
-                    raw.shutdown(socket.SHUT_WR)
                     # The server answers with an alert or closes; it must
                     # not leave the connection open past its timeout.
+                    # It may reject a bad record header before reading
+                    # the rest, and closing with unread data sends RST,
+                    # so any step here can find the connection gone.
                     try:
+                        raw.sendall(junk)
+                        raw.shutdown(socket.SHUT_WR)
                         while raw.recv(4096):
                             pass
-                    except ConnectionResetError:
+                    except (ConnectionResetError, BrokenPipeError):
                         pass
+                    except OSError as exc:
+                        if exc.errno != errno.ENOTCONN:
+                            raise
                 finally:
                     raw.close()
                 with tls_client(server.server_address) as client:

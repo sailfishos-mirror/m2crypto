@@ -146,7 +146,7 @@ fedora-rawhide:
     - *common_tests_script
 
 leap:
-  image: opensuse/leap
+  image: opensuse/leap:15
   stage: build
   extends:
     - .common_rules
